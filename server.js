@@ -2968,6 +2968,17 @@ async function planOneRefactura(packId, token, cache) {
     return;
   }
   if (!record.orderId) return;
+  // Bug real (Joel Velasco Cruz, 2026-10-06): el vendedor YA le había entregado la
+  // factura a mano (PDF real adjunto) horas antes; como ese envío manual no pasa
+  // por publishAnswer/syncPackById en el momento, el `isRefacturaCandidate`
+  // guardado en caché se quedó en `true` desde antes de esa entrega, y el filtro
+  // de planRefacturasPendientes (que usa esa foto de caché) no lo excluyó. Cuando
+  // el cliente volvió a escribir horas después, se replanificó en Odoo (actividad
+  // duplicada) y se le volvió a mandar la plantilla de confirmación. Por eso aquí
+  // se revisa directo sobre el record YA RESINCRONIZADO (no la foto de caché del
+  // filtro externo) — mismo criterio que ya usa reminderStillApplies para no
+  // volver a tocar una refactura ya entregada.
+  if (vendorSentFacturaPdf(record.messages) || vendorHandedOffToFacturacion(record.messages)) return;
 
   const { complete, data } = await extractWithCache('refactura', record, extractRefacturaData, token);
   if (!complete) return;
@@ -2984,6 +2995,9 @@ async function planOneRefactura(packId, token, cache) {
   }
   if (freshRecord.messages.length !== record.messages.length) return;
   if (await isAlreadyPlanned('refactura', packId)) return;
+  // Misma revisión que arriba, por si la entrega manual ocurrió justo en esta
+  // segunda ventana (entre el primer resync y este).
+  if (vendorSentFacturaPdf(freshRecord.messages) || vendorHandedOffToFacturacion(freshRecord.messages)) return;
 
   const attachmentRefs = collectRefacturaAttachmentRefs(record.messages).slice(-4);
   const attachments = [];
