@@ -2936,16 +2936,22 @@ async function findPendingForCategory({ categoria, askPatterns, extractFn }) {
 // Cobranza NO se tocan — esto solo sube los datos/adjuntos y crea la Actividad.
 const REFACTURA_PLANNED_CLIENT_TEXT = 'Gracias 🙏 Procedemos con la facturación de su compra. El proceso toma de 1 a 3 días hábiles. Si después de este plazo no ha recibido su factura, favor de comunicarse nuevamente por este medio. Saludos.';
 
-// Junta los adjuntos (PDF o foto) que el CLIENTE mandó a partir del primer mensaje
-// donde el vendedor pidió los datos fiscales — antes de ese punto, cualquier
-// foto/PDF es de otro tema (ej. una falla del producto) y no debe subirse a Odoo
-// como si fuera la constancia fiscal.
+// Junta los adjuntos (PDF o foto) que el CLIENTE mandó en todo el hilo — mismo
+// alcance que ya usa la extracción de datos (downloadThreadAttachments en
+// lib/agent.js, que revisa TODO el hilo, no solo lo posterior a un mensaje del
+// vendedor). Bug real (Comercializadora Osorio, pedido 2000018687130400,
+// 2026-10-07): antes esto solo tomaba adjuntos a partir del primer mensaje del
+// VENDEDOR que pidiera datos fiscales — pero aquí el cliente mandó su constancia
+// (PDF) desde su primer mensaje, sin que nadie se la pidiera, y el primer mensaje
+// del vendedor fue ya un RECORDATORIO ("...aún nos falta: Uso de CFDI...") que
+// también hace match con REFACTURA_ASK_PATTERNS por mencionar "Uso de CFDI" — el
+// corte quedó después del PDF del cliente, y nunca se subió a Odoo aunque los
+// datos sí se habían extraído bien de ahí. Se limita a los últimos 4 (igual que
+// MAX_ATTACHMENTS_PER_DRAFT en lib/agent.js) para no mandar adjuntos viejos de
+// otro tema si el hilo es muy largo.
 function collectRefacturaAttachmentRefs(messages) {
-  const list = messages || [];
-  const askIndex = list.findIndex((m) => m.sender === 'vendedor' && REFACTURA_ASK_PATTERNS.some((p) => p.test(m.text || '')));
-  if (askIndex === -1) return [];
   const refs = [];
-  list.slice(askIndex).forEach((m) => {
+  (messages || []).forEach((m) => {
     if (m.sender !== 'cliente') return;
     (m.attachments || []).forEach((att) => {
       if (att.kind === 'pdf' || att.kind === 'image') refs.push(att);
