@@ -2426,13 +2426,14 @@ function facturaFirstContactStillApplies(record) {
   // Caso real (2026-09-24, casos de Jose Manuel Trejo Medellin y Laura Marcela Ruiz
   // Leos): en pedidos "Acordar con el vendedor" es muy común que el cliente pida su
   // factura Y necesite coordinar el envío en el mismo mensaje o mensajes seguidos —
-  // el borrador de IA revisado por un humano ya combina bien los dos temas en una
-  // sola respuesta (ver REGLA GENERAL sobre MÁS DE UN TEMA PENDIENTE en el prompt de
-  // lib/agent.js), pero esta automatización solo manda la plantilla de factura sola,
-  // sin tocar el envío — mandarla aquí dejaría el tema de envío sin resolver y sin
-  // que nadie se entere. Por eso, en estos pedidos, nunca se manda automático: se
-  // deja pasar siempre a revisión humana.
-  if (record.shippingStatusLabel === 'Acordar con el vendedor') return false;
+  // mandar aquí solo la plantilla de factura, sin tocar el envío, podía dejar ese
+  // tema sin resolver y sin que nadie se enterara, así que antes esto se dejaba
+  // pasar siempre a revisión humana en estos pedidos.
+  //
+  // A pedido explícito de Alan (2026-10-08): si el cliente pide su factura, se
+  // manda la plantilla de todos modos, aunque sea un pedido "Acordar con el
+  // vendedor" — el envío sigue su propio curso aparte (sendFirstContactForAgreedShipping
+  // tiene su propio disparador, independiente de esto), así que ya no se excluye.
   // clientMentionedFactura revisa TODOS los mensajes del cliente, no solo el más
   // reciente — antes esto solo miraba record.lastQuestion, así que si el cliente
   // mencionaba "factura" en un mensaje y agregaba algo más en uno seguido (antes de
