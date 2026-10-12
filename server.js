@@ -2975,6 +2975,24 @@ async function planOneRefactura(packId, token, cache) {
     return;
   }
   if (!record.orderId) return;
+  // Salvaguarda (2026-10-10, caso real: Fatimah Carmen Margarita Araneta Cruz,
+  // pedido 2000008813781685, venta de agosto 2025): el meli_order_id guardado en
+  // Odoo no es 100% confiable — una cotización vieja de 2025 tenía por error ese
+  // mismo número en su meli_order_id, y la automatización estuvo a punto de
+  // planificar la refactura ahí en vez de en la cotización correcta. Un pedido
+  // real de refactura siempre se pide poco después de la compra, nunca mucho
+  // tiempo (meses) después — si record.saleDate es muy viejo, algo no cuadra
+  // (coincide con que este pack sigue "pendiente" después de mucho tiempo por
+  // otro tema, p. ej. soporte técnico, y en algún punto de ese historial se
+  // mencionó factura). Se detiene para revisión humana en vez de arriesgarse.
+  const REFACTURA_MAX_ORDER_AGE_DAYS = 60;
+  if (record.saleDate) {
+    const ageDays = (Date.now() - new Date(record.saleDate).getTime()) / 86400000;
+    if (ageDays > REFACTURA_MAX_ORDER_AGE_DAYS) {
+      console.warn(`[automation] refactura del pack ${packId}: el pedido tiene ${Math.round(ageDays)} días de antigüedad (> ${REFACTURA_MAX_ORDER_AGE_DAYS}) — se detiene para revisión humana`);
+      return;
+    }
+  }
   // Bug real (Joel Velasco Cruz, 2026-10-06): el vendedor YA le había entregado la
   // factura a mano (PDF real adjunto) horas antes; como ese envío manual no pasa
   // por publishAnswer/syncPackById en el momento, el `isRefacturaCandidate`
@@ -3029,6 +3047,7 @@ async function planOneRefactura(packId, token, cache) {
       meliOrderId: record.orderId,
       datos: data,
       attachments,
+      buyerName: record.buyerName,
     }));
   } catch (err) {
     console.warn('[automation] no se pudo planificar refactura en Odoo', packId, err.message);
