@@ -2961,6 +2961,27 @@ function collectRefacturaAttachmentRefs(messages) {
   return refs;
 }
 
+// Salvaguarda (2026-10-12, caso real: Fatimah Carmen Margarita Araneta Cruz): a
+// pedido explícito de Alan, "en ningún momento le volvió a decir de la factura" —
+// no basta con que el hilo COMPLETO (sin importar cuándo) tenga los 6 datos
+// fiscales; el tema tiene que seguir "vivo" en lo más reciente de la conversación.
+// Se revisa el último mensaje del VENDEDOR (sin importar de qué se trate) y, si no
+// menciona datos fiscales, los mensajes del CLIENTE posteriores a ese — si ninguno
+// de los dos toca el tema, la conversación se movió a otra cosa (soporte técnico,
+// garantía, etc.) y los datos fiscales "completos" que encontró Gemini son solo
+// historial viejo, no una gestión real en curso.
+function refacturaTopicStillRecent(messages) {
+  const list = messages || [];
+  let lastVendorIndex = -1;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (list[i].sender === 'vendedor') { lastVendorIndex = i; break; }
+  }
+  if (lastVendorIndex !== -1 && REFACTURA_ASK_PATTERNS.some((p) => p.test(list[lastVendorIndex].text || ''))) {
+    return true;
+  }
+  return list.slice(lastVendorIndex + 1).some((m) => m.sender === 'cliente' && clientMentionedFactura([m]));
+}
+
 async function planOneRefactura(packId, token, cache) {
   if (await isAlreadyPlanned('refactura', packId)) return;
 
@@ -2975,16 +2996,16 @@ async function planOneRefactura(packId, token, cache) {
     return;
   }
   if (!record.orderId) return;
-  // Salvaguarda (2026-10-10, caso real: Fatimah Carmen Margarita Araneta Cruz,
-  // pedido 2000008813781685, venta de agosto 2025): el meli_order_id guardado en
-  // Odoo no es 100% confiable — una cotización vieja de 2025 tenía por error ese
-  // mismo número en su meli_order_id, y la automatización estuvo a punto de
-  // planificar la refactura ahí en vez de en la cotización correcta. Un pedido
-  // real de refactura siempre se pide poco después de la compra, nunca mucho
-  // tiempo (meses) después — si record.saleDate es muy viejo, algo no cuadra
-  // (coincide con que este pack sigue "pendiente" después de mucho tiempo por
-  // otro tema, p. ej. soporte técnico, y en algún punto de ese historial se
-  // mencionó factura). Se detiene para revisión humana en vez de arriesgarse.
+  // Salvaguarda (2026-10-10/12, caso real: Fatimah Carmen Margarita Araneta
+  // Cruz, pedido 2000008813781685, venta de agosto 2025): esta refactura ya se
+  // había resuelto en 2025 con una frase de cierre que los patrones de abajo no
+  // reconocían; el pack siguió "pendiente" más de un año por un tema totalmente
+  // distinto (soporte técnico de garantía), y Gemini reconstruyó los datos
+  // fiscales de 2025 como "completos" al revisar el hilo completo. Un pedido
+  // real de refactura siempre se pide poco después de la compra, nunca meses
+  // después — si record.saleDate es muy viejo, se detiene para revisión humana
+  // en vez de arriesgarse (complementa refacturaTopicStillRecent de abajo, que
+  // ataca la misma causa desde otro ángulo: que el tema siga vivo en lo reciente).
   const REFACTURA_MAX_ORDER_AGE_DAYS = 60;
   if (record.saleDate) {
     const ageDays = (Date.now() - new Date(record.saleDate).getTime()) / 86400000;
@@ -3004,6 +3025,10 @@ async function planOneRefactura(packId, token, cache) {
   // filtro externo) — mismo criterio que ya usa reminderStillApplies para no
   // volver a tocar una refactura ya entregada.
   if (vendorSentFacturaPdf(record.messages) || vendorHandedOffToFacturacion(record.messages)) return;
+  if (!refacturaTopicStillRecent(record.messages)) {
+    console.warn(`[automation] refactura del pack ${packId}: el tema de factura no está en lo reciente del hilo (se movió a otra cosa) — se detiene para revisión humana`);
+    return;
+  }
 
   const { complete, data } = await extractWithCache('refactura', record, extractRefacturaData, token);
   if (!complete) return;
