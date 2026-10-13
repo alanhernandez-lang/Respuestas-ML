@@ -3072,7 +3072,6 @@ async function planOneRefactura(packId, token, cache) {
       meliOrderId: record.orderId,
       datos: data,
       attachments,
-      buyerName: record.buyerName,
     }));
   } catch (err) {
     console.warn('[automation] no se pudo planificar refactura en Odoo', packId, err.message);
