@@ -1261,6 +1261,7 @@ const PUBLIC_PATHS = new Set([
   '/api/cron/recheck-agreed-shipping-labels',
   '/api/cron/debug-order',
   '/api/cron/debug-factura-first-contact',
+  '/api/cron/debug-pending-mismatch',
   // Automatización n8n de refacturas/envíos acordados (ver
   // docs/odoo-refacturas-envios-automation-plan.md) — se autentica con CRON_SECRET,
   // mismo patrón que el cron externo, no con una sesión de usuario.
@@ -1889,6 +1890,55 @@ app.get('/api/cron/debug-factura-first-contact', async (req, res) => {
         facturaFirstContactEvaluatedForThisQuestion: questionDate ? await facturaFirstContactEvaluatedFor(packId, questionDate) : null,
         geminiBlockedForThisQuestion: questionDate ? await automationGeminiBlocked('factura-primer-contacto', packId, questionDate) : null,
       },
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// TEMPORAL, solo lectura — a quitar después. 2026-10-22: Mercado Libre reporta
+// 62 "no leídos" en su panel de Posventa, pero la app solo muestra 44
+// "pendientes". Hipótesis a probar: applyClosedClaimOverride (ver su definición)
+// fuerza a "respondido" CUALQUIER pack con pastMediation, sin importar si el
+// cliente escribió algo nuevo y sin relación DESPUÉS de que esa mediación/reclamo
+// ya se había cerrado — eso dejaría pendientes genuinos escondidos para siempre
+// en cualquier pack que alguna vez haya tenido un reclamo, así se haya resuelto
+// hace meses. No manda nada ni marca nada, solo cuenta y da ejemplos.
+app.get('/api/cron/debug-pending-mismatch', async (req, res) => {
+  const secret = req.query.secret || req.headers['x-cron-secret'];
+  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
+    return res.status(401).json({ error: 'No autorizado' });
+  }
+  try {
+    const cache = await loadCache();
+    const entries = Object.values(cache.packs);
+    const suspects = entries
+      .map((p) => p.record)
+      .filter((r) => {
+        if (!r || !r.pastMediation) return false;
+        if (r.status === 'pendiente') return false; // ya se ve bien, no es sospechoso
+        const lastQuestion = r.lastQuestion;
+        const lastAnswer = r.lastAnswer;
+        if (!lastQuestion) return false;
+        // Misma cuenta que naturalStatus: ¿el cliente escribió algo que nunca se
+        // contestó después? Si es así, el override lo está tapando.
+        return !lastAnswer || new Date(lastQuestion.date) > new Date(lastAnswer.date);
+      })
+      .map((r) => ({
+        packId: r.packId,
+        orderId: r.orderId,
+        buyerName: r.buyerName,
+        status: r.status,
+        lastQuestionDate: r.lastQuestion?.date || null,
+        lastQuestionText: r.lastQuestion?.text || null,
+        lastAnswerDate: r.lastAnswer?.date || null,
+        pastMediation: r.pastMediation,
+      }));
+    res.json({
+      totalPacks: entries.length,
+      totalPendienteActual: entries.filter((p) => p.record?.status === 'pendiente').length,
+      sospechosos: suspects.length,
+      ejemplos: suspects.slice(0, 15),
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
