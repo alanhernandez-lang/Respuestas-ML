@@ -136,13 +136,23 @@ async function resolveShippingInfo(token, order) {
 // sincronizado) como en checkPastMediation (cuando esto se descubre después, para un
 // pack que ya estaba en caché como "pendiente").
 //
-// OJO: a propósito NO se exige pastMediation.status === 'closed' — en la práctica
-// Mercado Libre no siempre manda ese campo con ese valor exacto (a veces viene null
-// o con otro texto), y el badge "Tuvo mediación" ya se muestra con solo que exista
-// `pastMediation` — así que basta con eso para decidir el mismo criterio en los dos
-// lados y no dejar casos con el badge pero atorados en "pendiente".
-function applyClosedClaimOverride(status, pastMediation) {
-  return (status === 'pendiente' && pastMediation) ? 'respondido' : status;
+// 2026-10-23: esto aplicaba el override SIEMPRE que existiera `pastMediation`, sin
+// importar si el mensaje pendiente del cliente era el mismo reclamo (ya cubierto por
+// la resolución de ML) o algo nuevo y sin relación escrito DESPUÉS de que el reclamo
+// ya se había cerrado — caso real: Guadalupe Bocanegra Trejo escribió "Y ahora
+// resulta que tengo que pagar el envío" el 15 de octubre, con un reclamo YA cerrado
+// desde el 16, y se quedó escondida como "respondido" para siempre. Verificado en
+// producción: 430 packs así. Ahora solo se esconde si el mensaje pendiente es de
+// ANTES de que el reclamo se resolviera (o sea, es el reclamo mismo, ya atendido por
+// esa vía) — si el reclamo sigue sin fecha de resolución confiable (quedó "abierto"
+// la última vez que se revisó) tampoco se esconde, para no arriesgarse a tapar algo
+// real solo por un dato que pudo quedarse desactualizado.
+function applyClosedClaimOverride(status, pastMediation, lastQuestion) {
+  if (status !== 'pendiente' || !pastMediation) return status;
+  const resolvedAt = pastMediation.resolution?.date_created;
+  if (!resolvedAt) return status;
+  if (lastQuestion && new Date(lastQuestion.date) > new Date(resolvedAt)) return status;
+  return 'respondido';
 }
 
 async function resolveMediation(token, claimIds) {
@@ -549,7 +559,7 @@ async function syncPackById(token, packId, cache, unreadCount) {
   // como "pendiente" solo confundiría al equipo con un caso donde ya no se puede
   // hacer nada por esta vía (ver applyClosedClaimOverride, se reutiliza también en
   // checkPastMediation para cuando el reclamo cerrado se descubre después).
-  const finalStatus = applyClosedClaimOverride(status, pastMediation);
+  const finalStatus = applyClosedClaimOverride(status, pastMediation, lastQuestion);
 
   return {
     packId,
@@ -656,7 +666,7 @@ async function checkPastMediation(token, record) {
     // Igual que en syncPackById: si esto descubre que el reclamo ya está cerrado y
     // el pack seguía "pendiente" en caché, ya no hay nada que contestar por el chat
     // normal — se reclasifica para no dejarlo inflando la cola de pendientes.
-    record.status = applyClosedClaimOverride(record.status, record.pastMediation);
+    record.status = applyClosedClaimOverride(record.status, record.pastMediation, record.lastQuestion);
     record.pastMediationChecked = true;
     record.pastMediationCheckAttempts = 0;
   } catch (err) {
