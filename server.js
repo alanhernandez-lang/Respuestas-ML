@@ -546,9 +546,30 @@ async function syncPackById(token, packId, cache, unreadCount) {
     // quedaría para siempre sin mostrar esta mediación nueva una vez resuelta.
     pastMediationChecked = false;
   } else if (!pastMediationChecked && lastActiveMediation) {
-    // Se acaba de resolver y ya tenemos el detalle completo de cuando estaba
-    // bloqueada — nos ahorramos la llamada aparte de checkPastMediation.
-    pastMediation = lastActiveMediation;
+    // Bug real (ernesto loyola, pedido 2000018776494786, caso #5590899268,
+    // 2026-11-03): se tomaba `lastActiveMediation` tal cual (la última foto que se
+    // tenía de CUANDO SEGUÍA bloqueada, con status "opened") como si fuera el
+    // estado final — pero entre el último sync bloqueado y este (el cliente no
+    // volvió a escribir en todo ese tiempo), el reclamo se resolvió de verdad
+    // (confirmado en vivo vía /post-purchase/v1/claims/{id}: status "closed",
+    // resolution con fecha). Como esa foto vieja nunca traía `resolution`,
+    // applyClosedClaimOverride (abajo) nunca la reclasificaba — el pack se quedaba
+    // "pendiente" para siempre mostrando "Estado: opened" aunque ya estuviera
+    // resuelto hace días. Se vuelve a pedir el detalle fresco del mismo reclamo en
+    // vez de confiar en la foto vieja.
+    try {
+      const freshDetail = await fetchClaimDetail(token, lastActiveMediation.claimId);
+      pastMediation = {
+        claimId: lastActiveMediation.claimId,
+        type: freshDetail.type || lastActiveMediation.type,
+        status: freshDetail.status || lastActiveMediation.status,
+        stage: freshDetail.stage || lastActiveMediation.stage,
+        resolution: freshDetail.resolution || null,
+      };
+    } catch (err) {
+      console.warn('No se pudo refrescar el reclamo recién resuelto del pack', packId, err.message);
+      pastMediation = lastActiveMediation; // mejor una foto vieja que nada
+    }
     pastMediationChecked = true;
   }
 
