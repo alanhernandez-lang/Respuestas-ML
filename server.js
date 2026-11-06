@@ -524,11 +524,23 @@ async function syncPackById(token, packId, cache, unreadCount) {
   // cliente, y aun así aparecía como pendiente). Si ya hay una respuesta nuestra y
   // el cliente nunca ha preguntado nada, no hay nada pendiente de nuestro lado —
   // cuenta como "respondido" (estamos esperando al cliente, no al revés).
+  // Bug real (2026-11-06, migración a Coolify nuevo): el backfill completo
+  // (fetchAllSellerOrders, usado para reconstruir el caché desde cero) trae TODAS
+  // las órdenes históricas del vendedor, incluyendo miles que nunca tuvieron ni un
+  // solo mensaje (ni del cliente ni del vendedor) — nunca hubo conversación. Sin
+  // este chequeo, `!lastAnswer` las mandaba a "pendiente" igual que una pregunta
+  // real sin contestar, y attachDrafts les generaba un borrador sin sentido
+  // ("Gracias por tu compra...") gastando Gemini de más por cada una (caso real:
+  // Juan De la torre, pedido 2000016495590936, conversación completamente vacía).
+  // Sin ningún mensaje no hay nada pendiente de nuestro lado, igual que cuando el
+  // vendedor ya escribió y el cliente nunca contestó (ver comentario de arriba).
   const naturalStatus = isGenuineMediation
     ? 'mediacion'
-    : (!lastAnswer
-      ? 'pendiente'
-      : (!lastQuestion || new Date(lastAnswer.date) > new Date(lastQuestion.date) ? 'respondido' : 'pendiente'));
+    : (messages.length === 0
+      ? 'respondido'
+      : (!lastAnswer
+        ? 'pendiente'
+        : (!lastQuestion || new Date(lastAnswer.date) > new Date(lastQuestion.date) ? 'respondido' : 'pendiente')));
   // 2026-08-31: si ML bloqueó la conversación pero todavía no calificó como
   // mediación genuina arriba (sin claimId confirmado, típicamente un reclamo
   // recién abierto cuyo ID aún no propaga), tampoco debe verse como "pendiente"
