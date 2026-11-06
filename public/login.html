@@ -1,99 +1,66 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Iniciar sesión · Agrobolder</title>
-<style>
-  :root {
-    --bg: #f6f7f5; --surface: #ffffff; --text: #1c1e1b; --muted: #6b7169;
-    --border: #e2e4df; --accent: #3f8f5f; --accent-strong: #2f7d54; --accent-contrast: #ffffff; --mediation: #a33a3a;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #14171a; --surface: #1d2124; --text: #edf1ec; --muted: #97a098;
-      --border: #33393d; --accent: #5cb884; --accent-strong: #79cc9e; --accent-contrast: #0c130e; --mediation: #f08a8a;
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: var(--bg); color: var(--text);
-  }
-  .card {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-    padding: 2.5rem 3rem; text-align: center; box-shadow: 0 4px 24px rgba(0,0,0,0.06);
-    width: 100%; max-width: 320px;
-  }
-  .brand-mark {
-    display: flex; align-items: center; justify-content: center; margin: 0 auto 1rem;
-    width: 40px; height: 40px; border-radius: 9px;
-    background: linear-gradient(135deg, var(--accent), var(--accent-strong));
-    color: var(--accent-contrast); font-weight: 800; font-size: 0.85rem; letter-spacing: 0.02em;
-  }
-  h1 { font-size: 1.15rem; margin: 0 0 0.35rem; }
-  p { color: var(--muted); font-size: 0.9rem; margin: 0 0 1.5rem; }
-  form { display: flex; flex-direction: column; gap: 0.75rem; }
-  label { text-align: left; font-size: 0.82rem; color: var(--muted); margin-bottom: -0.4rem; }
-  input {
-    font: inherit; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--bg); color: var(--text); min-height: 24px;
-  }
-  input:focus-visible, button:focus-visible {
-    outline: none; border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
-  }
-  button {
-    font: inherit; padding: 0.65rem 0.75rem; border-radius: 8px; border: none;
-    background: var(--accent); color: var(--accent-contrast); cursor: pointer; font-weight: 600;
-    min-height: 40px;
-  }
-  button:hover:not(:disabled) { background: var(--accent-strong); }
-  button:disabled { opacity: 0.6; cursor: default; }
-  .error { color: var(--mediation); font-size: 0.85rem; margin-top: 1rem; min-height: 1.2em; }
-</style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Iniciar sesión · Mensajes post-venta</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/login-marvelsa.css">
+  <style>body { margin: 0; }</style>
 </head>
 <body>
-  <div class="card">
-    <div class="brand-mark" aria-hidden="true">AB</div>
-    <h1>Mensajes post-venta · Agrobolder</h1>
-    <p>Inicia sesión con tu cuenta autorizada.</p>
-    <form id="loginForm">
-      <label for="email">Correo</label>
-      <input type="email" id="email" placeholder="tu.correo@agrobolder.com" autocomplete="username" required />
-      <label for="password">Contraseña</label>
-      <input type="password" id="password" placeholder="••••••••" autocomplete="current-password" required />
-      <button type="submit" id="submitBtn">Entrar</button>
-    </form>
-    <div id="errorMsg" class="error" role="alert" aria-live="assertive"></div>
-  </div>
+  <main class="ml-page">
+    <div class="ml-shell">
+      <div class="ml-brand">
+        <span class="ml-brand-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+          </svg>
+        </span>
+        <span>MENSAJES POST-VENTA</span>
+      </div>
+
+      <div class="ml-card">
+        <h1 class="ml-title">Acceso para personal de Marvelsa</h1>
+        <p class="ml-hint">Inicia sesión con tu cuenta de correo corporativa para continuar.</p>
+
+        <p class="ml-error" id="ml-error" role="alert" hidden></p>
+
+        <a href="/api/auth/google" class="ml-google-btn">
+          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
+            <path fill="#4285F4" d="M17.64 9.2045c0-.6381-.0573-1.2518-.1636-1.8409H9v3.4814h4.8445c-.2086 1.125-.8427 2.0782-1.7959 2.7164v2.2581h2.9086c1.7018-1.5668 2.6836-3.8741 2.6836-6.615z"/>
+            <path fill="#34A853" d="M9 18c2.43 0 4.4673-.8064 5.9564-2.1805l-2.9086-2.2581c-.8064.54-1.8368.8586-3.0477.8586-2.3445 0-4.3282-1.5831-5.0359-3.7104H.9573v2.3318C2.4382 15.9832 5.4818 18 9 18z"/>
+            <path fill="#FBBC05" d="M3.9641 10.71c-.18-.54-.2823-1.1168-.2823-1.71s.1023-1.17.2823-1.71V4.9582H.9573C.3477 6.1732 0 7.5477 0 9s.3477 2.8268.9573 4.0418L3.9641 10.71z"/>
+            <path fill="#EA4335" d="M9 3.5795c1.3214 0 2.5077.4541 3.4405 1.346l2.5813-2.5814C13.4632.8918 11.426 0 9 0 5.4818 0 2.4382 2.0168.9573 4.9582L3.9641 7.29C4.6718 5.1627 6.6555 3.5795 9 3.5795z"/>
+          </svg>
+          <span>Continuar con Google</span>
+        </a>
+
+        <p class="ml-footnote">Solo cuentas @marvelsa.com</p>
+      </div>
+    </div>
+  </main>
 
   <script>
-    document.getElementById('loginForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const email = document.getElementById('email').value;
-      const password = document.getElementById('password').value;
-      const errorEl = document.getElementById('errorMsg');
-      const btn = document.getElementById('submitBtn');
-      errorEl.textContent = '';
-      btn.disabled = true;
-      try {
-        const res = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ email, password }),
-        });
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}));
-          throw new Error(data.error || 'No se pudo iniciar sesión');
-        }
-        window.location.href = '/';
-      } catch (err) {
-        errorEl.textContent = err.message;
-        btn.disabled = false;
-      }
-    });
+    'use strict';
+    var MENSAJES = {
+      dominio_no_permitido: 'Esta herramienta es solo para personal de Marvelsa. Ingresa con tu correo corporativo.',
+      AccessDenied: 'Esta herramienta es solo para personal de Marvelsa. Ingresa con tu correo corporativo.',
+      estado_invalido: 'El intento de inicio de sesión expiró o no es válido. Intenta de nuevo.',
+      Verification: 'El intento de inicio de sesión expiró o no es válido. Intenta de nuevo.',
+      sin_id_token: 'Google no devolvió la información esperada. Intenta de nuevo.',
+      no_configurado: 'El login todavía no está configurado en este despliegue.',
+      Configuration: 'El login todavía no está configurado en este despliegue.',
+      fallo_de_login: 'No se pudo completar el inicio de sesión. Intenta de nuevo.'
+    };
+    var codigo = new URLSearchParams(window.location.search).get('error');
+    if (codigo) {
+      var caja = document.getElementById('ml-error');
+      caja.textContent = Object.prototype.hasOwnProperty.call(MENSAJES, codigo) ? MENSAJES[codigo] : MENSAJES.fallo_de_login;
+      caja.hidden = false;
+    }
   </script>
 </body>
 </html>

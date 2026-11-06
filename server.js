@@ -32,7 +32,18 @@ const {
 const { planRefactura } = require('./lib/odoo');
 const { redis, withLock } = require('./lib/redis');
 const { legacyUpstashClient } = require('./lib/legacyUpstash');
-const { SESSION_COOKIE, verifyCredentials, createSessionToken, verifySessionToken } = require('./lib/auth');
+const {
+  SESSION_COOKIE,
+  STATE_COOKIE,
+  createSessionToken,
+  verifySessionToken,
+  createOAuthState,
+  isValidOAuthState,
+  buildGoogleAuthUrl,
+  exchangeGoogleCode,
+  fetchGoogleUserInfo,
+  isAllowedGoogleAccount,
+} = require('./lib/auth');
 
 // 2026-08-29: reintroducido tras un ciclo real de caídas en producción — Upstash
 // alcanzó su límite de solicitudes ("max requests limit exceeded") y cada llamada a
@@ -1283,7 +1294,8 @@ app.use(express.json());
 // su propio CRON_SECRET, no con una sesión de usuario).
 const PUBLIC_PATHS = new Set([
   '/login.html',
-  '/api/auth/login',
+  '/api/auth/google',
+  '/api/auth/google/callback',
   '/api/cron/sync',
   '/api/cron/backfill-history',
   '/api/cron/regenerate-pending-drafts',
@@ -1319,21 +1331,52 @@ function requireAuth(req, res, next) {
 app.use(requireAuth);
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.post('/api/auth/login', async (req, res) => {
+// Se arma con el host real de la petición (no un dominio fijo en código) para que
+// siga funcionando sin tocar nada si el dominio de la app vuelve a cambiar — ya
+// pasó una vez en la migración a Coolify nuevo. Coolify/Traefik siempre sirve esta
+// app por HTTPS, así que se fuerza ese esquema en vez de confiar en req.protocol
+// (que del lado interno del contenedor ve "http").
+function googleRedirectUri(req) {
+  return `https://${req.get('host')}/api/auth/google/callback`;
+}
+
+app.get('/api/auth/google', (req, res) => {
+  const state = createOAuthState();
+  res.cookie(STATE_COOKIE, state, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'lax',
+    maxAge: 10 * 60 * 1000,
+  });
+  res.redirect(buildGoogleAuthUrl({ state, redirectUri: googleRedirectUri(req) }));
+});
+
+app.get('/api/auth/google/callback', async (req, res) => {
+  const { code, state, error: googleError } = req.query;
+  const cookieState = req.cookies[STATE_COOKIE];
+  res.clearCookie(STATE_COOKIE);
+
+  if (googleError) return res.redirect('/login.html?error=fallo_de_login');
+  if (!code || !state || state !== cookieState || !isValidOAuthState(cookieState)) {
+    return res.redirect('/login.html?error=estado_invalido');
+  }
+
   try {
-    const { email, password } = req.body || {};
-    const normalizedEmail = await verifyCredentials(email, password);
-    res.cookie(SESSION_COOKIE, createSessionToken(normalizedEmail), {
+    const tokens = await exchangeGoogleCode({ code, redirectUri: googleRedirectUri(req) });
+    const userInfo = await fetchGoogleUserInfo(tokens.access_token);
+    if (!isAllowedGoogleAccount(userInfo)) {
+      return res.redirect('/login.html?error=dominio_no_permitido');
+    }
+    res.cookie(SESSION_COOKIE, createSessionToken(userInfo.email.toLowerCase()), {
       httpOnly: true,
-      // Vercel siempre sirve por https; en local (npm start) no hay https, así que la
-      // cookie "secure" se desactiva ahí o el navegador la descartaría por completo.
-      secure: Boolean(process.env.VERCEL),
+      secure: true,
       sameSite: 'lax',
       maxAge: 30 * 24 * 60 * 60 * 1000,
     });
-    res.json({ ok: true });
+    res.redirect('/');
   } catch (err) {
-    res.status(err.status || 401).json({ error: err.message });
+    console.error('Error en callback de Google OAuth:', err.message);
+    res.redirect('/login.html?error=fallo_de_login');
   }
 });
 
