@@ -1294,6 +1294,7 @@ app.use(express.json());
 // su propio CRON_SECRET, no con una sesión de usuario).
 const PUBLIC_PATHS = new Set([
   '/login.html',
+  '/login-marvelsa.css',
   '/api/auth/google',
   '/api/auth/google/callback',
   '/api/cron/sync',
