@@ -2111,7 +2111,20 @@ async function unmarkPlanned(categoria, packId) {
 // que de verdad tienen una plantilla de este tipo de por medio. Se basa en el texto
 // de las plantillas ya aprobadas (ver RESPONSE_TEMPLATES en lib/agent.js) — si esas
 // plantillas cambian de redacción, hay que revisar estos patrones también.
-const REFACTURA_ASK_PATTERNS = [/uso de cfdi/i, /r[eé]gimen fiscal/i, /raz[oó]n social/i];
+// El recordatorio automático (buildRefacturaReminderText) solo lista los campos
+// que TODAVÍA faltan — si ya solo falta "Forma de pago" o "Código postal fiscal",
+// ese mensaje no vuelve a mencionar "uso de cfdi"/"régimen fiscal"/"razón social" y
+// ninguno de los 3 patrones de arriba lo reconocía como "el vendedor pidió datos
+// fiscales". refacturaTopicStillRecent() entonces daba por hecho que el tema de
+// factura se había ido a otra cosa y detenía la planificación en Odoo para
+// siempre, aunque los 6 datos ya estuvieran completos (caso real: Ricardo
+// Guerrero, pedido 2000019341776492, 2026-11-10 — dio todo salvo forma de pago,
+// el recordatorio solo pidió "Forma de pago", la respondió, y se quedó
+// "pendiente" 19 h con un borrador ya listo). Se agrega la frase fija de ese
+// recordatorio (texto 100% mecánico, no generado por IA — ver su propio
+// comentario) para que SIEMPRE cuente como "el vendedor pidió datos fiscales",
+// sin importar cuál sea el único campo que le falte a ese cliente en particular.
+const REFACTURA_ASK_PATTERNS = [/uso de cfdi/i, /r[eé]gimen fiscal/i, /raz[oó]n social/i, /a[uú]n nos falta que nos comparta\b/i];
 const ENVIO_ACORDADO_ASK_PATTERNS = [/env[ií]o gratis/i, /dirección completa \(calle/i];
 
 // A pedido de Alan (2026-09-22, ajustado el mismo día tras ver un caso real): una
