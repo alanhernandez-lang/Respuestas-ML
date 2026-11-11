@@ -5,14 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Mensajes Mercado Libre - Agrobolder</title>
   <link rel="stylesheet" href="style.css" />
-  <script>
-    // Aplica el tema guardado ANTES de pintar, para no dar el "flash" del tema
-    // equivocado (el resto de la lógica del toggle vive en app.js).
-    (function () {
-      var saved = localStorage.getItem('theme');
-      if (saved === 'dark' || saved === 'light') document.documentElement.setAttribute('data-theme', saved);
-    })();
-  </script>
+  <script src="theme-init.js"></script>
 </head>
 <body>
   <a href="#mainContent" class="skip-link">Saltar al contenido</a>
@@ -165,6 +158,7 @@
       <div id="logFilters" class="log-filters"></div>
       <div id="logList" class="log-list"></div>
       <p id="logEmptyState" class="empty-state" hidden><span class="empty-state-icon" aria-hidden="true">🗒</span>Todavía no hay respuestas publicadas en la bitácora.</p>
+      <button id="logLoadMoreBtn" class="btn-secondary log-load-more" hidden>Cargar más</button>
     </section>
 
     <section id="viewBank" class="log-view" hidden role="tabpanel" aria-labelledby="tabBank">

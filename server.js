@@ -31,12 +31,12 @@ const {
 } = require('./lib/agent');
 const { planRefactura } = require('./lib/odoo');
 const { redis, withLock } = require('./lib/redis');
-const { legacyUpstashClient } = require('./lib/legacyUpstash');
 const {
   SESSION_COOKIE,
+  SESSION_TTL_MS,
   STATE_COOKIE,
-  createSessionToken,
-  verifySessionToken,
+  safeCompare,
+  generateSessionId,
   createOAuthState,
   isValidOAuthState,
   buildGoogleAuthUrl,
@@ -44,6 +44,33 @@ const {
   fetchGoogleUserInfo,
   isAllowedGoogleAccount,
 } = require('./lib/auth');
+
+function checkCronSecret(req, res) {
+  const secret = req.query.secret || req.headers['x-cron-secret'];
+  if (!process.env.CRON_SECRET || !safeCompare(secret, process.env.CRON_SECRET)) {
+    res.status(401).json({ error: 'No autorizado' });
+    return false;
+  }
+  console.log(`[audit] cron ${req.path}`);
+  return true;
+}
+
+// Variante para los endpoints de mantenimiento que NO llama el cron externo
+// (cron-job.org solo pega a /api/cron/sync) — acepta también un ADMIN_SECRET
+// propio, opcional, para no tener que compartir el mismo secreto que usa el cron
+// automático con quien dispare estos a mano. Mientras ADMIN_SECRET no se configure
+// en Coolify, el comportamiento es idéntico al de antes (solo CRON_SECRET).
+function checkCronOrAdminSecret(req, res) {
+  const secret = req.query.secret || req.headers['x-cron-secret'];
+  const validCron = Boolean(process.env.CRON_SECRET) && safeCompare(secret, process.env.CRON_SECRET);
+  const validAdmin = Boolean(process.env.ADMIN_SECRET) && safeCompare(secret, process.env.ADMIN_SECRET);
+  if (!validCron && !validAdmin) {
+    res.status(401).json({ error: 'No autorizado' });
+    return false;
+  }
+  console.log(`[audit] ${validAdmin ? 'admin' : 'cron'} ${req.path}`);
+  return true;
+}
 
 // 2026-08-29: reintroducido tras un ciclo real de caídas en producción — Upstash
 // alcanzó su límite de solicitudes ("max requests limit exceeded") y cada llamada a
@@ -267,6 +294,25 @@ async function appendAnswerLog(entry) {
 async function loadAnswerLog() {
   const raw = await redis.lrange(ANSWER_LOG_KEY, 0, ANSWER_LOG_MAX - 1);
   return (raw || []).map(parseMaybeJson).filter(Boolean);
+}
+
+// Historial COMPLETO de la Bitácora, sin el recorte de ANSWER_LOG_MAX — a
+// diferencia de appendAnswerLog (pensado solo para alimentar el banco de
+// respuestas con texto reciente), esto es lo que permite filtrar por persona o
+// por categoría de automatización y ver todo su historial, no solo lo que
+// sobrevivió en la ventana de las últimas 1000 respuestas de TODO el equipo.
+// Un sorted set por cada answeredBy (score = fecha en ms) más uno combinado
+// para "Todas" — con el volumen actual (decenas/día) nunca crece a un tamaño
+// problemático para Redis.
+function fullAnswerLogKey(answeredBy) {
+  return `app:fullanswerlog:${answeredBy}`;
+}
+async function appendFullAnswerLog(entry) {
+  if (!entry.answeredBy) return; // el backfill histórico no sabe quién respondió — no aplica aquí
+  const score = new Date(entry.date).getTime();
+  const value = JSON.stringify(entry);
+  await redis.zadd(fullAnswerLogKey(entry.answeredBy), score, value);
+  await redis.zadd(fullAnswerLogKey('__all__'), score, value);
 }
 
 // Conteo acumulado de respuestas por persona/día — separado de ANSWER_LOG_KEY a
@@ -1279,7 +1325,7 @@ async function publishAnswerInner(packId, answeredBy, attachments) {
   record.answeredBy = answeredBy || null;
 
   await savePackEntry(packId, entry);
-  await appendAnswerLog({
+  const logEntry = {
     packId,
     buyerName: record.buyerName,
     itemTitles: record.itemTitles,
@@ -1288,7 +1334,9 @@ async function publishAnswerInner(packId, answeredBy, attachments) {
     text,
     question: record.lastQuestion?.text || null,
     date: now,
-  });
+  };
+  await appendAnswerLog(logEntry);
+  await appendFullAnswerLog(logEntry);
   await bumpAnswerCount(answeredBy, now);
   return record;
 }
@@ -1297,9 +1345,55 @@ function publishAnswer(packId, answeredBy, attachments) {
   return withLock(`lock:pack:${packId}`, 30000, () => publishAnswerInner(packId, answeredBy, attachments));
 }
 
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+
 const app = express();
+
+// Coolify sirve esta app detrás de Traefik (un solo reverse proxy) — sin esto,
+// `req.ip` (del que dependen el rate limiting de abajo y cualquier log futuro por
+// IP) ve siempre la IP interna de Traefik, no la del cliente real, y el límite
+// terminaría compartido entre todo el equipo en vez de ser por persona. `1` =
+// confiar en un solo salto de proxy (el de Coolify), ni más ni menos.
+app.set('trust proxy', 1);
+
+// App same-origin (todo el frontend sirve desde este mismo servidor, sin CDNs ni
+// APIs de terceros llamadas directo desde el navegador — se confirmó revisando
+// public/app.js) salvo Google Fonts en login.html, así que se puede dar una CSP
+// estricta sin 'unsafe-inline' en script-src. style-src sí necesita 'unsafe-inline'
+// porque la gráfica de la Bitácora (ver buildChartSvg en public/app.js) colorea
+// cada serie con un atributo style="" inline generado dinámicamente — moverlo a
+// clases CSS por serie es un refactor aparte, no se hizo aquí para no arriesgar
+// romper la gráfica en este mismo cambio.
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+      fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+      imgSrc: ["'self'", 'data:'],
+      connectSrc: ["'self'"],
+      objectSrc: ["'none'"],
+      baseUri: ["'self'"],
+      formAction: ["'self'"],
+      frameAncestors: ["'none'"],
+    },
+  },
+  // Coolify/Traefik ya sirve esta app por HTTPS, y el propio flujo de Google OAuth
+  // fuerza ese esquema (ver googleRedirectUri) — HSTS es seguro de activar.
+  hsts: { maxAge: 31536000, includeSubDomains: true },
+}));
+
 app.use(cookieParser());
 app.use(express.json());
+
+// Limita intentos de login y el uso de los secretos compartidos (CRON_SECRET/
+// ADMIN_SECRET) — sin esto, cualquiera puede probar valores sin freno alguno.
+const authRateLimit = rateLimit({ windowMs: 15 * 60 * 1000, max: 30, standardHeaders: true, legacyHeaders: false });
+const cronRateLimit = rateLimit({ windowMs: 60 * 1000, max: 20, standardHeaders: true, legacyHeaders: false });
+app.use(['/api/auth/google', '/api/auth/google/callback'], authRateLimit);
+app.use('/api/cron', cronRateLimit);
 
 // Rutas que deben quedar accesibles SIN sesión: la propia página de login, el
 // endpoint que valida usuario/contraseña, y el cron externo (que se autentica con
@@ -1307,6 +1401,7 @@ app.use(express.json());
 const PUBLIC_PATHS = new Set([
   '/login.html',
   '/login-marvelsa.css',
+  '/login-init.js',
   '/api/auth/google',
   '/api/auth/google/callback',
   '/api/cron/sync',
@@ -1315,30 +1410,31 @@ const PUBLIC_PATHS = new Set([
   '/api/cron/backfill-automation-answer-counts',
   '/api/cron/fix-numeric-pack-ids',
   '/api/cron/recheck-agreed-shipping-labels',
-  '/api/cron/debug-order',
-  '/api/cron/debug-factura-first-contact',
-  '/api/cron/debug-pending-mismatch',
-  // Automatización n8n de refacturas/envíos acordados (ver
-  // docs/odoo-refacturas-envios-automation-plan.md) — se autentica con CRON_SECRET,
-  // mismo patrón que el cron externo, no con una sesión de usuario.
-  '/api/automation/refacturas-pendientes',
-  '/api/automation/envios-acordados-pendientes',
-  '/api/automation/marcar-planificado',
-  '/api/automation/quitar-planificado',
-  '/api/automation/quitar-evaluacion-factura',
 ]);
 
-function requireAuth(req, res, next) {
+// Prefijo de la sesión de usuario en Redis — ver generateSessionId en lib/auth.js
+// para el porqué de que esto ya no sea un token firmado stateless.
+function sessionKey(sessionId) {
+  return `app:usersession:${sessionId}`;
+}
+
+async function requireAuth(req, res, next) {
   if (PUBLIC_PATHS.has(req.path)) return next();
-  const email = verifySessionToken(req.cookies[SESSION_COOKIE]);
-  if (!email) {
-    if (req.path.startsWith('/api/')) {
-      return res.status(401).json({ error: 'No autenticado' });
+  try {
+    const sessionId = req.cookies[SESSION_COOKIE];
+    const email = sessionId ? await redis.get(sessionKey(sessionId)) : null;
+    if (!email) {
+      if (req.path.startsWith('/api/')) {
+        return res.status(401).json({ error: 'No autenticado' });
+      }
+      return res.redirect('/login.html');
     }
-    return res.redirect('/login.html');
+    req.userEmail = email;
+    next();
+  } catch (err) {
+    console.error('Error verificando sesión:', err.message);
+    res.status(500).json({ error: 'Error verificando sesión' });
   }
-  req.userEmail = email;
-  next();
 }
 
 app.use(requireAuth);
@@ -1380,11 +1476,13 @@ app.get('/api/auth/google/callback', async (req, res) => {
     if (!isAllowedGoogleAccount(userInfo)) {
       return res.redirect('/login.html?error=dominio_no_permitido');
     }
-    res.cookie(SESSION_COOKIE, createSessionToken(userInfo.email.toLowerCase()), {
+    const sessionId = generateSessionId();
+    await redis.set(sessionKey(sessionId), userInfo.email.toLowerCase(), SESSION_TTL_MS);
+    res.cookie(SESSION_COOKIE, sessionId, {
       httpOnly: true,
       secure: true,
       sameSite: 'lax',
-      maxAge: 30 * 24 * 60 * 60 * 1000,
+      maxAge: SESSION_TTL_MS,
     });
     res.redirect('/');
   } catch (err) {
@@ -1393,7 +1491,14 @@ app.get('/api/auth/google/callback', async (req, res) => {
   }
 });
 
-app.get('/api/auth/logout', (req, res) => {
+app.get('/api/auth/logout', async (req, res) => {
+  const sessionId = req.cookies[SESSION_COOKIE];
+  if (sessionId) {
+    // Esto es lo que antes no existía: con el token stateless de antes, "logout"
+    // solo borraba la cookie del navegador — el token seguía siendo válido si
+    // alguien ya lo tenía copiado. Ahora sí se revoca de verdad en Redis.
+    await redis.del(sessionKey(sessionId)).catch((err) => console.error('Error borrando sesión:', err.message));
+  }
   res.clearCookie(SESSION_COOKIE);
   res.redirect('/login.html');
 });
@@ -1488,6 +1593,10 @@ app.post('/api/messages/:packId/draft', async (req, res) => {
 
 app.post('/api/messages/:packId/publish', async (req, res) => {
   try {
+    // Rastro de auditoría independiente de la Bitácora (app:answerlog) — si esa
+    // clave se vuelve a perder como pasó esta semana, el log de Coolify sigue
+    // teniendo quién publicó qué y cuándo.
+    console.log(`[audit] ${req.userEmail} publica respuesta en pack ${req.params.packId}`);
     const record = await publishAnswer(req.params.packId, req.userEmail, req.body?.attachments);
     res.json({ record });
   } catch (err) {
@@ -1556,6 +1665,26 @@ app.get('/api/log', async (req, res) => {
   res.json({ entries });
 });
 
+// Historial completo (no recortado) para un filtro de la Bitácora — ver
+// appendFullAnswerLog. `who` es un email o una de las categorías de
+// automatización; sin `who` (o '__all__') trae el combinado de todo el equipo.
+// Paginado por cursor de fecha: cada página trae `nextBefore` (ms) para pedir
+// la siguiente tanda más vieja con "Cargar más".
+const FULL_LOG_PAGE_SIZE = 50;
+app.get('/api/full-log', async (req, res) => {
+  const who = req.query.who || '__all__';
+  const before = req.query.before ? Number(req.query.before) : Date.now();
+  const entries = await redis.zrevrangebyscore(
+    fullAnswerLogKey(who),
+    before - 1,
+    '-inf',
+    0,
+    FULL_LOG_PAGE_SIZE,
+  );
+  const nextBefore = entries.length === FULL_LOG_PAGE_SIZE ? new Date(entries[entries.length - 1].date).getTime() : null;
+  res.json({ entries, nextBefore });
+});
+
 // Contador acumulado por persona/día (ver ANSWER_COUNTS_KEY) — a diferencia de
 // /api/log, esto nunca pierde historial, así que es lo que alimenta la gráfica
 // de "respuestas por persona" y el total junto a cada nombre en la Bitácora.
@@ -1600,10 +1729,7 @@ app.get('/api/attachments/:filename', async (req, res) => {
 // periódica la dispara un cron externo (cron-job.org) pegándole a esta ruta cada
 // ~2 minutos. El secreto evita que cualquiera en internet la dispare a mano.
 app.get('/api/cron/sync', async (req, res) => {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
+  if (!checkCronSecret(req, res)) return;
   try {
     const summary = await runSync();
     await saveLastSyncError(null);
@@ -1696,10 +1822,7 @@ function runHistoryBackfill() {
 }
 
 app.get('/api/cron/backfill-history', async (req, res) => {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
+  if (!checkCronOrAdminSecret(req, res)) return;
   // No se espera a que termine (puede tardar bastante con cientos/miles de packs) —
   // se dispara en segundo plano y se revisa el avance en los logs.
   res.json({ started: true });
@@ -1755,10 +1878,7 @@ async function runRegeneratePendingDraftsInner(categoria) {
 }
 
 app.get('/api/cron/regenerate-pending-drafts', async (req, res) => {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
+  if (!checkCronOrAdminSecret(req, res)) return;
   const { categoria, wait } = req.query;
   // `wait=1` opcional: espera el resultado en vez de solo disparar en segundo
   // plano — útil para un lote acotado (una categoría) donde sí es práctico
@@ -1800,10 +1920,7 @@ async function fixNumericPackIdsInner() {
 }
 
 app.get('/api/cron/fix-numeric-pack-ids', async (req, res) => {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
+  if (!checkCronOrAdminSecret(req, res)) return;
   try {
     const result = await fixNumericPackIdsInner();
     res.json(result);
@@ -1864,169 +1981,10 @@ async function recheckAgreedShippingLabelsInner() {
 }
 
 app.get('/api/cron/recheck-agreed-shipping-labels', async (req, res) => {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
+  if (!checkCronOrAdminSecret(req, res)) return;
   try {
     const result = await recheckAgreedShippingLabelsInner();
     res.json(result);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Endpoint temporal de diagnóstico (2026-10-01, a quitar después) — a pedido de
-// Alan: necesitamos ver el JSON real que devuelve Mercado Libre para una orden
-// "Acordar con el vendedor" que el equipo ya marcó como entregada a mano desde
-// la propia interfaz de ML, para saber qué campo exacto refleja eso (no hay
-// documentación nuestra sobre esto todavía). Devuelve la orden completa y, si
-// ya trae shipping.id, también el detalle del envío.
-app.get('/api/cron/debug-order', async (req, res) => {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
-  const { orderId } = req.query;
-  if (!orderId) return res.status(400).json({ error: 'Falta orderId' });
-  try {
-    const { access_token: token } = await getAccessToken();
-    const order = await fetchOrderDetail(token, orderId);
-    let shipment = null;
-    if (order.shipping?.id) {
-      shipment = await fetchShipmentDetail(token, order.shipping.id);
-    }
-    // Para "Acordar con el vendedor" (envío personalizado), el shipment vive en
-    // un recurso aparte, no en order.shipping.id — ver /orders/{id}/shipments
-    // (doc oficial de Mercado Libre, "Envíos Personalizados").
-    let ordersShipments = null;
-    let customShipment = null;
-    try {
-      const resp = await fetch(`https://api.mercadolibre.com/orders/${orderId}/shipments`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      ordersShipments = { status: resp.status, body: resp.ok ? await resp.json() : await resp.text() };
-      const customShipmentId = ordersShipments.body?.id || ordersShipments.body?.[0]?.id;
-      if (resp.ok && customShipmentId) {
-        const shipResp = await fetch(`https://api.mercadolibre.com/shipments/${customShipmentId}`, {
-          headers: { Authorization: `Bearer ${token}`, 'x-format-new': 'true' },
-        });
-        customShipment = { status: shipResp.status, body: shipResp.ok ? await shipResp.json() : await shipResp.text() };
-      }
-    } catch (err) {
-      ordersShipments = { error: err.message };
-    }
-    // La pantalla de "Entregado / Podrás usar este dinero a partir de..." parece
-    // ser del lado de Mercado Pago (liberación de dinero), no de envíos — se
-    // prueba también el detalle completo del pago asociado.
-    let payment = null;
-    const paymentId = order.payments?.[0]?.id;
-    if (paymentId) {
-      try {
-        const payResp = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        payment = { status: payResp.status, body: payResp.ok ? await payResp.json() : await payResp.text() };
-      } catch (err) {
-        payment = { error: err.message };
-      }
-    }
-    res.json({ order, shipment, ordersShipments, customShipment, payment });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Endpoint temporal de diagnóstico (2026-10-07, a quitar después) — PURAMENTE DE
-// LECTURA: no manda ningún mensaje, no planifica nada en Odoo, no marca nada como
-// "handled"/"evaluated". Se resincroniza el pack contra Mercado Libre (lo mismo
-// que ya hace el sync normal cada 2 min) y se reporta, sin actuar, exactamente
-// qué condición de sendFacturaFirstContactForRecord está bloqueando el primer
-// contacto automático de factura para un pack puntual — para diagnosticar casos
-// como Javier Martínez (2026-10-07, 2+ horas sin recibir el primer contacto)
-// sin tener que adivinar ni disparar la automatización real para probarla.
-app.get('/api/cron/debug-factura-first-contact', async (req, res) => {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
-  const { packId } = req.query;
-  if (!packId) return res.status(400).json({ error: 'Falta packId' });
-  try {
-    const { access_token: token } = await getAccessToken();
-    const cache = await loadCache();
-    const record = await syncPackById(token, packId, cache, 0);
-    const questionDate = record.lastQuestion?.date || null;
-    res.json({
-      env: {
-        AUTOMATION_FACTURA_FIRST_CONTACT_ENABLED: process.env.AUTOMATION_FACTURA_FIRST_CONTACT_ENABLED || null,
-      },
-      record: {
-        status: record.status,
-        shippingStatusLabel: record.shippingStatusLabel,
-        lastQuestionDate: questionDate,
-        messageCount: record.messages.length,
-        clientHasAttachment: record.messages.some((m) => m.sender === 'cliente' && m.hasAttachment),
-        messages: record.messages.map((m) => ({ sender: m.sender, text: m.text, hasAttachment: m.hasAttachment, date: m.date })),
-      },
-      checks: {
-        clientMentionedFactura: clientMentionedFactura(record.messages),
-        vendorAskedForRefacturaPatterns: vendorAskedFor(record.messages, REFACTURA_ASK_PATTERNS),
-        facturaFirstContactStillApplies: facturaFirstContactStillApplies(record),
-        isFacturaFirstContactHandled: await isFacturaFirstContactHandled(packId),
-        facturaFirstContactEvaluatedForThisQuestion: questionDate ? await facturaFirstContactEvaluatedFor(packId, questionDate) : null,
-        geminiBlockedForThisQuestion: questionDate ? await automationGeminiBlocked('factura-primer-contacto', packId, questionDate) : null,
-      },
-    });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// TEMPORAL, solo lectura — a quitar después. 2026-10-22: Mercado Libre reporta
-// 62 "no leídos" en su panel de Posventa, pero la app solo muestra 44
-// "pendientes". Hipótesis a probar: applyClosedClaimOverride (ver su definición)
-// fuerza a "respondido" CUALQUIER pack con pastMediation, sin importar si el
-// cliente escribió algo nuevo y sin relación DESPUÉS de que esa mediación/reclamo
-// ya se había cerrado — eso dejaría pendientes genuinos escondidos para siempre
-// en cualquier pack que alguna vez haya tenido un reclamo, así se haya resuelto
-// hace meses. No manda nada ni marca nada, solo cuenta y da ejemplos.
-app.get('/api/cron/debug-pending-mismatch', async (req, res) => {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
-  try {
-    const cache = await loadCache();
-    const entries = Object.values(cache.packs);
-    const suspects = entries
-      .map((p) => p.record)
-      .filter((r) => {
-        if (!r || !r.pastMediation) return false;
-        if (r.status === 'pendiente') return false; // ya se ve bien, no es sospechoso
-        const lastQuestion = r.lastQuestion;
-        const lastAnswer = r.lastAnswer;
-        if (!lastQuestion) return false;
-        // Misma cuenta que naturalStatus: ¿el cliente escribió algo que nunca se
-        // contestó después? Si es así, el override lo está tapando.
-        return !lastAnswer || new Date(lastQuestion.date) > new Date(lastAnswer.date);
-      })
-      .map((r) => ({
-        packId: r.packId,
-        orderId: r.orderId,
-        buyerName: r.buyerName,
-        status: r.status,
-        lastQuestionDate: r.lastQuestion?.date || null,
-        lastQuestionText: r.lastQuestion?.text || null,
-        lastAnswerDate: r.lastAnswer?.date || null,
-        pastMediation: r.pastMediation,
-      }));
-    res.json({
-      totalPacks: entries.length,
-      totalPendienteActual: entries.filter((p) => p.record?.status === 'pendiente').length,
-      sospechosos: suspects.length,
-      ejemplos: suspects.slice(0, 15),
-    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -2061,10 +2019,7 @@ async function backfillAutomationAnswerCountsInner() {
 }
 
 app.get('/api/cron/backfill-automation-answer-counts', async (req, res) => {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    return res.status(401).json({ error: 'No autorizado' });
-  }
+  if (!checkCronOrAdminSecret(req, res)) return;
   try {
     const result = await backfillAutomationAnswerCountsInner();
     res.json(result);
@@ -2370,7 +2325,7 @@ async function sendAutomatedMessage(packId, text, label) {
   record.draftAnswer = null;
   record.answeredBy = label;
   await savePackEntry(packId, entry);
-  await appendAnswerLog({
+  const logEntry = {
     packId,
     buyerName: record.buyerName,
     itemTitles: record.itemTitles,
@@ -2379,7 +2334,9 @@ async function sendAutomatedMessage(packId, text, label) {
     text,
     question: record.lastQuestion?.text || null,
     date: now,
-  });
+  };
+  await appendAnswerLog(logEntry);
+  await appendFullAnswerLog(logEntry);
   await bumpAnswerCount(label, now);
 }
 
@@ -3010,15 +2967,6 @@ async function sendFirstContactForAgreedShipping() {
   }
 }
 
-function checkAutomationSecret(req, res) {
-  const secret = req.query.secret || req.headers['x-cron-secret'];
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-    res.status(401).json({ error: 'No autorizado' });
-    return false;
-  }
-  return true;
-}
-
 // A pedido de Alan (2026-10-02, por consumo alto de la API de Gemini): estos
 // endpoints recorren TODOS los packs en caché donde el vendedor pidió datos
 // (incluidos los ya contestados), y antes mandaban cada uno a Gemini en CADA
@@ -3051,29 +2999,6 @@ async function extractWithCache(categoria, record, extractFn, token) {
     });
   }
   return result;
-}
-
-async function findPendingForCategory({ categoria, askPatterns, extractFn }) {
-  const { access_token: token } = await getAccessToken();
-  const cache = await loadCache();
-  const candidates = Object.values(cache.packs)
-    .map((p) => p.record)
-    .filter((r) => r && vendorAskedFor(r.messages, askPatterns));
-
-  const results = [];
-  await mapWithConcurrency(candidates, 3, async (record) => {
-    if (await isAlreadyPlanned(categoria, record.packId)) return;
-    const { complete, data } = await extractWithCache(categoria, record, extractFn, token);
-    if (!complete) return;
-    results.push({
-      packId: record.packId,
-      orderId: record.orderId,
-      buyerName: record.buyerName,
-      itemTitles: record.itemTitles,
-      datos: data,
-    });
-  });
-  return results;
 }
 
 // ---------------------------------------------------------------------------------
@@ -3268,163 +3193,7 @@ async function planRefacturasPendientes() {
   });
 }
 
-app.get('/api/automation/refacturas-pendientes', async (req, res) => {
-  if (!checkAutomationSecret(req, res)) return;
-  try {
-    const pendientes = await findPendingForCategory({
-      categoria: 'refactura',
-      askPatterns: REFACTURA_ASK_PATTERNS,
-      extractFn: extractRefacturaData,
-    });
-    res.json({ pendientes });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.get('/api/automation/envios-acordados-pendientes', async (req, res) => {
-  if (!checkAutomationSecret(req, res)) return;
-  try {
-    const pendientes = await findPendingForCategory({
-      categoria: 'envio_acordado',
-      askPatterns: ENVIO_ACORDADO_ASK_PATTERNS,
-      extractFn: extractEnvioAcordadoData,
-    });
-    res.json({ pendientes });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/automation/marcar-planificado', async (req, res) => {
-  if (!checkAutomationSecret(req, res)) return;
-  try {
-    const { packId, categoria, odooActivityId } = req.body || {};
-    if (!packId || !categoria) {
-      return res.status(400).json({ error: 'Falta packId o categoria' });
-    }
-    await markPlanned(categoria, packId, odooActivityId ? { odooActivityId } : undefined);
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Contraparte de /marcar-planificado — para corregir a mano una marca puesta
-// por error (ver comentario junto a unmarkPlanned).
-app.post('/api/automation/quitar-planificado', async (req, res) => {
-  if (!checkAutomationSecret(req, res)) return;
-  try {
-    const { packId, categoria } = req.body || {};
-    if (!packId || !categoria) {
-      return res.status(400).json({ error: 'Falta packId o categoria' });
-    }
-    await unmarkPlanned(categoria, packId);
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Contraparte de markFacturaFirstContactEvaluated — para corregir a mano una
-// marca de "ya evaluado, no calificaba" que quedó mal puesta por un bug ya
-// corregido (caso real: Javier Martínez, 2026-10-07, evaluado con la versión
-// vieja de detectsFirstFacturaRequest antes de que se corrigiera). Sin esto, el
-// pack se queda saltado para siempre con este mismo mensaje, aunque el código ya
-// esté bien, porque questionDate no cambia solo porque el cliente no vuelva a
-// escribir. No manda ningún mensaje por sí sola — solo deja que el siguiente
-// ciclo normal lo vuelva a evaluar desde cero.
-app.post('/api/automation/quitar-evaluacion-factura', async (req, res) => {
-  if (!checkAutomationSecret(req, res)) return;
-  try {
-    const { packId } = req.body || {};
-    if (!packId) return res.status(400).json({ error: 'Falta packId' });
-    await redis.hdel(AUTOMATION_FACTURA_EVALUATED_KEY, packId);
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// 2026-09-04: migración única de Upstash al Redis de Coolify (ver lib/redis.js,
-// lib/legacyUpstash.js y REDIS_URL) — Upstash llegó al 90% de su cupo gratuito de
-// comandos/mes en solo 3 días. Se dispara sola al arrancar, protegida por lock +
-// un chequeo de "¿ya hay datos?" (si app:users ya tiene algo en el Redis nuevo,
-// asumimos que ya se migró y no se toca nada) — así que correr esto de más nunca
-// duplica ni pisa datos ya migrados. Nunca lanza el error hacia afuera: si algo
-// falla, el servidor arranca de todos modos (mejor arrancar con lo que haya que no
-// arrancar en absoluto), pero avisa fuerte en los logs para revisarlo a mano.
-async function migrateFromUpstashIfEmpty() {
-  try {
-    await withLock('lock:migrate:upstash-to-coolify', 300000, async () => {
-      const existingUsers = await redis.hgetall('app:users');
-      if (existingUsers && Object.keys(existingUsers).length > 0) {
-        console.log('[migrate] el Redis de Coolify ya tiene datos — se omite la migración de Upstash');
-        return;
-      }
-      const legacy = legacyUpstashClient();
-      if (!legacy) {
-        console.warn('[migrate] no hay credenciales de Upstash (KV_REST_API_URL/TOKEN) — se omite la migración');
-        return;
-      }
-      console.log('[migrate] iniciando migración de Upstash al Redis de Coolify...');
-
-      // Claves de un solo valor — se copian tal cual (@upstash/redis ya las
-      // deserializa igual que nuestro wrapper nuevo, ver lib/redis.js encode()).
-      for (const key of ['ml:token', 'ml:cache:meta', 'app:lastSyncError']) {
-        const value = await legacy.get(key);
-        if (value != null) await redis.set(key, value);
-      }
-
-      // Hashes chicos: HGETALL directo no arriesga el límite de tamaño de request
-      // de Upstash (a diferencia de ml:cache:packs, mucho más grande — ver abajo).
-      // app:users es el más crítico de los tres: sin él nadie puede iniciar sesión.
-      for (const key of ['app:users', 'app:answercounts']) {
-        const value = await legacy.hgetall(key);
-        if (value && Object.keys(value).length) await redis.hset(key, value);
-      }
-
-      // app:answerlog es una lista — se lee completa (tope ya acotado a 1000) y se
-      // vuelve a insertar con RPUSH en el mismo orden de lectura, para conservar el
-      // orden original (se escribió con LPUSH: el índice 0 ya es "más nuevo primero").
-      const logEntries = await legacy.lrange('app:answerlog', 0, -1);
-      for (const entry of logEntries) await redis.rpush('app:answerlog', entry);
-
-      // ml:cache:packs puede ser grande — se lee con HSCAN en lotes chicos (mismo
-      // motivo que los scripts de corrección de datos de esta temporada: un HGETALL
-      // de golpe ya nos hizo violar el límite de tamaño de request de Upstash antes).
-      let cursor = '0';
-      let migratedPacks = 0;
-      do {
-        const [nextCursor, raw] = await legacy.hscan('ml:cache:packs', cursor, { count: 50 });
-        cursor = nextCursor;
-        // El SDK de Upstash devuelve los pares como array plano [campo, valor, ...]
-        // (igual que la respuesta nativa de Redis) — se agrupan en un objeto.
-        const chunk = {};
-        if (Array.isArray(raw)) {
-          for (let i = 0; i < raw.length; i += 2) chunk[raw[i]] = raw[i + 1];
-        } else if (raw) {
-          Object.assign(chunk, raw);
-        }
-        if (Object.keys(chunk).length) {
-          await redis.hset('ml:cache:packs', chunk);
-          migratedPacks += Object.keys(chunk).length;
-        }
-      } while (cursor !== '0');
-
-      console.log(`[migrate] TERMINADO: ${migratedPacks} packs, ${logEntries.length} entradas de bitácora, usuarios y contadores copiados`);
-    });
-  } catch (err) {
-    if (err.status !== 409) console.error('[migrate] error inesperado migrando de Upstash:', err.message);
-  }
-}
-
-// Se espera a que la migración termine ANTES de aceptar tráfico (app.listen): sin
-// esto, alguien podría intentar iniciar sesión o el sync podría correr contra un
-// Redis nuevo todavía vacío justo en la ventana entre el arranque y que termine de
-// copiarse todo.
 async function startServer() {
-  await migrateFromUpstashIfEmpty();
   seedAnswerCountsIfEmpty().catch((err) => console.error('[answercounts] error inesperado sembrando:', err.message));
 
   const port = process.env.PORT || 3000;
