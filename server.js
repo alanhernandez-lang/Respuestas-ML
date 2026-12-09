@@ -2264,6 +2264,24 @@ function buildRefacturaReminderText(missing) {
   return `Gracias por la información. Para poder emitir su factura aún nos falta que nos comparta:\n${bullets}\n\nEn cuanto recibamos los datos completos, procedemos con la emisión.`;
 }
 
+// A pedido de Alan (2026-12-09, caso real): "tarjeta" a secas no alcanza para
+// timbrar — Odoo necesita crédito o débito. extractRefacturaData (lib/agent.js)
+// ya detecta esto de forma determinística: deja "forma_pago" en `missing` (no se
+// confirma con ese valor) y marca `ambiguousCardPayment: true`, pero SÍ conserva
+// el valor crudo en `data.forma_pago` (para que el chequeo de "¿el cliente dijo
+// algo nuevo?" no lo ignore). Aquí solo se decide QUÉ mandar: si forma de pago es
+// lo ÚNICO que falta Y es por esta ambigüedad, se manda esta plantilla puntual en
+// vez de la genérica de "aún nos falta: Forma de pago" (que no le aclararía al
+// cliente qué se le está pidiendo).
+const FACTURA_TARJETA_AMBIGUA_TEXT = 'Buen día, estimado cliente:\nCon el fin de emitir su factura correctamente, le solicitamos apoye a confirmar el tipo de tarjeta con la que realizó su pago:\n• Tarjeta de crédito\n• Tarjeta de débito\nAgradecemos de antemano su atención y quedamos al pendiente a su respuesta.\nSaludos.';
+
+function pickRefacturaReminderText(missing, ambiguousCardPayment) {
+  if (ambiguousCardPayment && missing.length === 1 && missing[0] === 'forma_pago') {
+    return FACTURA_TARJETA_AMBIGUA_TEXT;
+  }
+  return buildRefacturaReminderText(missing);
+}
+
 // A pedido de Alan (2026-09-25): mismo tratamiento que el recordatorio de
 // refactura, pero para envío acordado — lista dinámicamente solo los datos de
 // envío que de verdad faltan (nombre, dirección completa, referencias de
@@ -2405,7 +2423,7 @@ async function remindOneCategory(packId, token, cache, { categoria, askPatterns,
   // hilo), la que corra primero en el ciclo (este recordatorio, que corre antes)
   // deja el resultado listo para que planOneRefactura lo reutilice sin llamar a
   // Gemini otra vez, mientras no llegue un mensaje nuevo.
-  const { data, failed } = await extractWithCache(categoria, record, extractFn, token);
+  const { data, failed, ambiguousCardPayment } = await extractWithCache(categoria, record, extractFn, token);
   // Gemini falló (caído/timeout): no se marca como evaluado, se reintenta en el
   // siguiente ciclo — hasta el tope de AUTOMATION_GEMINI_FAILURES_KEY (el cooldown
   // de fallas ya lo maneja extractWithCache internamente).
@@ -2415,7 +2433,13 @@ async function remindOneCategory(packId, token, cache, { categoria, askPatterns,
   // junto a CONFIRMED_FIELDS_KEY). Así, un dato ya confirmado nunca se le vuelve a
   // pedir al cliente, ni siquiera si Gemini es inconsistente entre una corrida y
   // otra o si el adjunto original ya salió de la ventana de los últimos 4 archivos.
-  await addConfirmedFields(categoria, packId, Object.keys(data));
+  // "forma_pago" ambiguo ("tarjeta" sin tipo) se queda fuera de lo confirmado a
+  // propósito — sigue contando como "faltante" hasta que el cliente aclare
+  // crédito o débito (ver ambiguousCardPayment en extractRefacturaData).
+  const keysToConfirm = ambiguousCardPayment
+    ? Object.keys(data).filter((key) => key !== 'forma_pago')
+    : Object.keys(data);
+  await addConfirmedFields(categoria, packId, keysToConfirm);
   const confirmed = await getConfirmedFields(categoria, packId);
   const missing = Object.keys(fieldLabels).filter((key) => !confirmed.has(key));
   const totalFields = Object.keys(fieldLabels).length;
@@ -2469,8 +2493,15 @@ async function remindOneCategory(packId, token, cache, { categoria, askPatterns,
   if (freshRecord.status !== 'pendiente') return;
   if (await isAlreadyPlanned(categoria, packId)) return;
 
+  // Solo aplica a refactura (es el único fieldLabels con "forma_pago"/tarjeta) —
+  // envío acordado sigue con su buildText de siempre, sin tocar.
+  const textToSend = categoria === 'refactura' ? pickRefacturaReminderText(missing, ambiguousCardPayment) : buildText(missing);
+  const labelToUse = categoria === 'refactura' && textToSend === FACTURA_TARJETA_AMBIGUA_TEXT
+    ? 'Automatización (tipo de tarjeta)'
+    : label;
+
   try {
-    await withLock(`lock:pack:${packId}`, 30000, () => sendAutomatedMessage(packId, buildText(missing), label));
+    await withLock(`lock:pack:${packId}`, 30000, () => sendAutomatedMessage(packId, textToSend, labelToUse));
     await markReminded(categoria, packId, questionDate);
   } catch (err) {
     console.warn(`[automation] no se pudo mandar recordatorio (${categoria}) del pack`, packId, err.message);
@@ -2619,12 +2650,17 @@ async function sendFacturaFirstContactForRecord(packId, token, cache) {
   let label = 'Automatización (primer contacto — solicitud de factura)';
   const totalFields = Object.keys(REFACTURA_FIELD_LABELS).length;
   {
-    const { data, failed } = await extractRefacturaData(record.messages, token, process.env.GEMINI_API_KEY);
+    const { data, failed, ambiguousCardPayment } = await extractRefacturaData(record.messages, token, process.env.GEMINI_API_KEY);
     if (failed) { // Gemini falló: se reintenta en el siguiente ciclo, hasta el tope
       await recordAutomationGeminiFailure('factura-primer-contacto', packId, questionDate);
       return;
     }
-    await addConfirmedFields('refactura', packId, Object.keys(data));
+    // "forma_pago" ambiguo ("tarjeta" sin tipo) se queda fuera de lo confirmado a
+    // propósito — ver el mismo comentario en remindOneCategory.
+    const keysToConfirm = ambiguousCardPayment
+      ? Object.keys(data).filter((key) => key !== 'forma_pago')
+      : Object.keys(data);
+    await addConfirmedFields('refactura', packId, keysToConfirm);
     const confirmed = await getConfirmedFields('refactura', packId);
     const missing = Object.keys(REFACTURA_FIELD_LABELS).filter((key) => !confirmed.has(key));
     if (missing.length === 0) {
@@ -2632,8 +2668,10 @@ async function sendFacturaFirstContactForRecord(packId, token, cache) {
       return;
     }
     if (missing.length < totalFields) {
-      textToSend = buildRefacturaReminderText(missing);
-      label = 'Automatización (primer contacto — datos de refactura faltantes)';
+      textToSend = pickRefacturaReminderText(missing, ambiguousCardPayment);
+      label = textToSend === FACTURA_TARJETA_AMBIGUA_TEXT
+        ? 'Automatización (tipo de tarjeta)'
+        : 'Automatización (primer contacto — datos de refactura faltantes)';
     }
   }
 
