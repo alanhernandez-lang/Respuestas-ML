@@ -222,7 +222,7 @@ function toggleTheme() {
     || (!document.documentElement.getAttribute('data-theme') && prefersDark);
   const next = currentlyDark ? 'light' : 'dark';
   localStorage.setItem('theme', next);
-  applyTheme(next);
+  withViewTransition(() => applyTheme(next));
 }
 
 el.themeToggle.addEventListener('click', toggleTheme);
@@ -608,10 +608,39 @@ function renderLiveNow() {
   });
 }
 
+// Envuelve un cambio de DOM en una View Transition cuando el navegador la soporta
+// (la animación en sí vive en style.css, sección "Movimiento"). Sin soporte, o con
+// prefers-reduced-motion, el cambio se aplica directo, igual que antes.
+// Devuelve una promesa que se cumple cuando el DOM YA cambió (con transición, el
+// callback corre de forma asíncrona) — para quien necesite enfocar algo de la vista
+// nueva justo después.
+function withViewTransition(update) {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!document.startViewTransition || reduce) {
+    update();
+    return Promise.resolve();
+  }
+  return document.startViewTransition(update).updateCallbackDone.catch(() => {});
+}
+
 function switchView(view) {
   const isMessages = view === 'messages';
   const isLog = view === 'log';
   const isBank = view === 'bank';
+  const updated = withViewTransition(() => applyViewVisibility(isMessages, isLog, isBank));
+  if (isLog) {
+    stopPresenceHeartbeat();
+    refreshLog();
+  } else if (isBank) {
+    stopPresenceHeartbeat();
+    refreshBank();
+  } else if (state.selectedPackId) {
+    startPresenceHeartbeat(state.selectedPackId);
+  }
+  return updated;
+}
+
+function applyViewVisibility(isMessages, isLog, isBank) {
   el.viewMessages.hidden = !isMessages;
   el.viewLog.hidden = !isLog;
   el.viewBank.hidden = !isBank;
@@ -625,15 +654,6 @@ function switchView(view) {
   el.tabMessages.setAttribute('tabindex', isMessages ? '0' : '-1');
   el.tabLog.setAttribute('tabindex', isLog ? '0' : '-1');
   el.tabBank.setAttribute('tabindex', isBank ? '0' : '-1');
-  if (isLog) {
-    stopPresenceHeartbeat();
-    refreshLog();
-  } else if (isBank) {
-    stopPresenceHeartbeat();
-    refreshBank();
-  } else if (state.selectedPackId) {
-    startPresenceHeartbeat(state.selectedPackId);
-  }
 }
 
 async function refreshBank() {
@@ -706,8 +726,9 @@ el.bankList.addEventListener('click', async (e) => {
     state.editingDraftText = useInChatBtn.dataset.text;
     state.bankPickerOpenFor = null;
     renderChatPanel();
-    switchView('messages');
-    el.chatDraftPanel.querySelector('.draft-edit-textarea')?.focus();
+    switchView('messages').then(() => {
+      el.chatDraftPanel.querySelector('.draft-edit-textarea')?.focus();
+    });
     showToast(
       looksOrderSpecific(useInChatBtn.dataset.text)
         ? 'Respuesta insertada — esta trae un dato específico del pedido original (ej. número de guía): verifica y actualízalo antes de publicar.'
