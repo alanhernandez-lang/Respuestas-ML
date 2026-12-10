@@ -476,18 +476,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'k') { e.preventDefault(); moveSelection(-1); return; }
   if (e.key === 'f') { e.preventDefault(); toggleFlag(state.selectedPackId); return; }
   if (e.key === 'e') { e.preventDefault(); el.chatDraftPanel.querySelector('.editBtn')?.click(); return; }
-  if (e.key === 'c') { e.preventDefault(); el.chatDraftPanel.querySelector('.copyBtn')?.click(); return; }
-  if (e.key === 'p') { e.preventDefault(); el.chatDraftPanel.querySelector('.publishBtn')?.click(); }
-});
-
-// Ctrl/⌘ + Enter dentro del borrador en edición = "Guardar y publicar" (que igual
-// pide confirmación). Va aparte del manejador global porque ese ignora a propósito
-// todo lo que se teclea dentro de campos de texto y todo lo que lleva Ctrl/⌘.
-el.chatDraftPanel.addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
-  if (!e.target.classList?.contains('draft-edit-textarea')) return;
-  e.preventDefault();
-  el.chatDraftPanel.querySelector('.saveAndPublishBtn')?.click();
+  if (e.key === 'c') { e.preventDefault(); el.chatDraftPanel.querySelector('.copyBtn')?.click(); }
 });
 
 // Visor de imágenes: al hacer clic en una foto del hilo se amplía sobre la app en
@@ -2062,7 +2051,7 @@ function draftCardHtml(r) {
         </div>
         ${isEditing
           ? `<textarea class="draft-edit-textarea" rows="5">${escapeHtml(state.editingDraftText ?? r.draftAnswer.text)}</textarea>`
-          : `<div class="draft-text" title="Clic para editar (e)">${escapeHtml(r.draftAnswer.text)}</div>`}
+          : `<div class="draft-text">${escapeHtml(r.draftAnswer.text)}</div>`}
         <div class="draft-charcount ${overLimit ? 'char-count-over' : 'char-count'}">${len}/350${overLimit ? ' ⚠ excede el límite de ML' : ''}</div>
       </div>
 
@@ -2073,10 +2062,7 @@ function draftCardHtml(r) {
             ${bankBtnHtml}
             ${attachHtml}
           </div>
-          <div class="draft-actions-primary">
-            <button class="btn-secondary saveEditBtn" data-pack="${r.packId}">Guardar</button>
-            <button class="btn-primary saveAndPublishBtn" data-pack="${r.packId}" data-buyer="${escapeHtml(r.buyerName)}" title="Guarda el texto y lo envía a Mercado Libre (Ctrl/⌘ + Enter)">Guardar y publicar ↗</button>
-          </div>
+          <button class="btn-primary saveEditBtn" data-pack="${r.packId}">Guardar cambios</button>
         ` : `
           <div class="draft-actions-secondary">
             <button class="btn-secondary copyBtn" data-text="${escapeHtml(r.draftAnswer.text)}">Copiar</button>
@@ -2085,7 +2071,7 @@ function draftCardHtml(r) {
             ${bankBtnHtml}
             ${attachHtml}
           </div>
-          <button class="btn-primary publishBtn" data-pack="${r.packId}" data-buyer="${escapeHtml(r.buyerName)}" title="Enviar a Mercado Libre (p)">Publicar ↗</button>
+          <button class="btn-primary publishBtn" data-pack="${r.packId}" data-buyer="${escapeHtml(r.buyerName)}">Publicar ↗</button>
         `}
       </div>
 
@@ -2125,8 +2111,8 @@ function bankPickerHtml(r) {
 }
 
 // Guarda el texto del textarea de edición de la tarjeta donde vive `btn`.
-// Devuelve true si se guardó. `quiet` omite el toast (cuando sigue publicar).
-async function saveDraftEdit(btn, { quiet = false } = {}) {
+// Devuelve true si se guardó.
+async function saveDraftEdit(btn) {
   const card = btn.closest('.draft-card');
   const textarea = card.querySelector('.draft-edit-textarea');
   const text = textarea.value.trim();
@@ -2147,7 +2133,7 @@ async function saveDraftEdit(btn, { quiet = false } = {}) {
     if (!res.ok) throw new Error(data.error || 'Error desconocido');
     state.editingPackId = null;
     state.editingDraftText = null;
-    if (!quiet) showToast('Borrador guardado', 'success');
+    showToast('Borrador guardado', 'success');
     await loadMessages();
     return true;
   } catch (err) {
@@ -2158,19 +2144,7 @@ async function saveDraftEdit(btn, { quiet = false } = {}) {
   }
 }
 
-// Siguiente conversación PENDIENTE después de `packId`, en el orden que la persona
-// tiene en pantalla (búsqueda/filtro/orden actuales) — para saltar directo a ella
-// al publicar, en vez de tener que buscarla a mano en la lista.
-function nextPendingAfter(packId) {
-  const ids = state.filteredIds || [];
-  const start = ids.indexOf(packId);
-  const ordered = start === -1 ? ids : [...ids.slice(start + 1), ...ids.slice(0, start)];
-  return ordered.find((id) => id !== packId
-    && state.records.find((x) => x.packId === id)?.status === 'pendiente') || null;
-}
-
-// Publica en Mercado Libre el borrador guardado de `packId` (con confirmación) y,
-// si sale bien, abre sola la siguiente conversación pendiente.
+// Publica en Mercado Libre el borrador guardado de `packId` (con confirmación).
 async function publishDraft(packId, buyer, btn) {
   const pending = state.pendingAttachments[packId];
   if (pending?.uploading) {
@@ -2185,7 +2159,6 @@ async function publishDraft(packId, buyer, btn) {
     `¿Enviar esta respuesta a ${buyer} en Mercado Libre?\n\nEsta acción es real e irreversible.`,
   );
   if (!confirmed) return;
-  const nextId = nextPendingAfter(packId);
   if (btn) {
     btn.disabled = true;
     btn.textContent = 'Publicando...';
@@ -2199,23 +2172,13 @@ async function publishDraft(packId, buyer, btn) {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Error desconocido');
     delete state.pendingAttachments[packId];
+    showToast('Respuesta publicada correctamente', 'success');
     await loadMessages();
-    // Solo se avanza si la persona sigue en la conversación que publicó (no la
-    // movemos si mientras tanto ya abrió otra) y si la siguiente sigue pendiente.
-    const next = nextId && state.records.find((x) => x.packId === nextId);
-    if (state.selectedPackId === packId && next?.status === 'pendiente') {
-      selectConversation(nextId);
-      el.conversationList.querySelector(`.conversation-item[data-pack="${CSS.escape(nextId)}"]`)
-        ?.scrollIntoView({ block: 'nearest' });
-      showToast(`Respuesta publicada ✓ — siguiente: ${next.buyerName}`, 'success');
-    } else {
-      showToast('Respuesta publicada ✓ — no quedan más pendientes en esta vista', 'success');
-    }
   } catch (err) {
     showToast(`Error al publicar: ${err.message}`);
     if (btn) {
       btn.disabled = false;
-      btn.textContent = 'Publicar ↗';
+      btn.textContent = 'Publicar';
     }
   }
 }
@@ -2229,12 +2192,7 @@ async function handleDraftAction(e) {
     return;
   }
 
-  // Clic directo sobre el texto del borrador = entrar a editarlo (un paso menos que
-  // buscar el botón "Editar"). Si la persona está seleccionando texto para copiar un
-  // pedazo, no se interrumpe.
-  const draftTextEl = e.target.closest('.draft-text');
-  const editBtn = e.target.closest('.editBtn')
-    || (draftTextEl && !window.getSelection()?.toString() && draftTextEl.closest('.draft-card')?.querySelector('.editBtn'));
+  const editBtn = e.target.closest('.editBtn');
   if (editBtn) {
     const r = state.records.find((x) => x.packId === editBtn.dataset.pack);
     state.editingPackId = editBtn.dataset.pack;
@@ -2296,15 +2254,6 @@ async function handleDraftAction(e) {
   const saveEditBtn = e.target.closest('.saveEditBtn');
   if (saveEditBtn) {
     await saveDraftEdit(saveEditBtn);
-    return;
-  }
-
-  // Editar + publicar en un solo paso (antes: Guardar → esperar → Publicar).
-  const saveAndPublishBtn = e.target.closest('.saveAndPublishBtn');
-  if (saveAndPublishBtn) {
-    const { pack, buyer } = saveAndPublishBtn.dataset;
-    const saved = await saveDraftEdit(saveAndPublishBtn, { quiet: true });
-    if (saved) await publishDraft(pack, buyer, null);
     return;
   }
 
