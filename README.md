@@ -11,9 +11,10 @@ npm install   # solo la primera vez
 npm start
 ```
 
-Abre http://localhost:3000 en el navegador. La app sincroniza sola con Mercado Libre
-cada `SYNC_INTERVAL_MS` (2 minutos por defecto) mientras el servidor esté corriendo,
-así que normalmente no hace falta tocar nada. El botón **Sincronizar** sigue
+Abre http://localhost:3000 en el navegador. Mientras la app esté abierta en algún
+navegador, se sincroniza sola con Mercado Libre cada 2 minutos (`AUTO_SYNC_MS` en
+`public/app.js`); el servidor no tiene un timer propio — desde fuera se puede
+disparar con `GET /api/cron/sync?secret=<CRON_SECRET>`. El botón **Sincronizar** sigue
 disponible para forzar una actualización inmediata. Las sincronizaciones son
 rápidas porque el nombre del cliente y la publicación quedan guardados en caché
 (`data/messages-cache.json`).
