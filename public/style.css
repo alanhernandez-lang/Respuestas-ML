@@ -1843,6 +1843,8 @@ input[type="search"] {
 
 .log-list { flex: 1; overflow-y: auto; }
 
+.log-load-more { margin: 1rem auto; display: block; }
+
 .log-day-heading {
   position: sticky;
   top: 0;

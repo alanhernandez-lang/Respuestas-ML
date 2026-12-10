@@ -20,6 +20,12 @@ const state = {
   // "respuestas por persona" y los contadores junto a cada nombre en la Bitácora.
   answerCounts: {},
   logFilterEmail: '',
+  // Historial COMPLETO (sin el recorte de las 1000 de logEntries) para el filtro
+  // de Bitácora actualmente seleccionado — viene de /api/full-log, paginado con
+  // "Cargar más" (ver loadFullLog()/fullLogNextBefore).
+  fullLogEntries: [],
+  fullLogNextBefore: null,
+  fullLogLoading: false,
   bank: [],
   // Preferencias de uso diario que sí importa recordar entre sesiones, pero que no
   // necesitan vivir en el servidor (son de cómo cada persona quiere ver la lista, no
@@ -91,6 +97,7 @@ const el = {
   logFilters: document.getElementById('logFilters'),
   logList: document.getElementById('logList'),
   logEmptyState: document.getElementById('logEmptyState'),
+  logLoadMoreBtn: document.getElementById('logLoadMoreBtn'),
   chartToggleBtn: document.getElementById('chartToggleBtn'),
   chartPanel: document.getElementById('chartPanel'),
   chartRangeLabel: document.getElementById('chartRangeLabel'),
@@ -753,6 +760,7 @@ async function refreshLog() {
     }
     renderLog();
     renderChart();
+    loadFullLog(state.logFilterEmail);
   } catch {
     showToast('No se pudo cargar la bitácora');
   }
@@ -1497,8 +1505,18 @@ function renderLog() {
   el.logFilters.innerHTML = filterChip('', 'Todas', grandTotal)
     + uniqueEmails.map((email) => filterChip(email, shortName(email), totalsByPerson.get(email) || 0)).join('');
 
-  const entries = state.logEntries.filter((e) => !state.logFilterEmail || e.answeredBy === state.logFilterEmail);
-  el.logEmptyState.hidden = entries.length > 0;
+  renderFullLogList();
+}
+
+// Pinta state.fullLogEntries (historial completo del filtro actual, viene de
+// /api/full-log — ver loadFullLog()) y el botón "Cargar más". Separado de
+// renderLog() porque loadFullLog() necesita repintar solo esta parte después de
+// cada página, sin recalcular los chips de arriba.
+function renderFullLogList() {
+  const entries = state.fullLogEntries;
+  el.logEmptyState.hidden = entries.length > 0 || state.fullLogLoading;
+  el.logLoadMoreBtn.hidden = !state.fullLogNextBefore;
+  el.logLoadMoreBtn.disabled = state.fullLogLoading;
 
   withFocusPreserved(el.logList, () => {
     if (!entries.length) {
@@ -1526,6 +1544,29 @@ function renderLog() {
       `;
     }).join('');
   });
+}
+
+// Trae una página del historial completo del filtro `who` ('' => Todas) desde
+// /api/full-log. `append: true` la agrega al final (botón "Cargar más"); si no,
+// reemplaza la lista (cambio de filtro o refresco inicial).
+async function loadFullLog(who, { append = false } = {}) {
+  state.fullLogLoading = true;
+  renderFullLogList();
+  try {
+    const before = append ? state.fullLogNextBefore : undefined;
+    const params = new URLSearchParams({ who: who || '__all__' });
+    if (before) params.set('before', before);
+    const res = await fetch(`/api/full-log?${params}`);
+    if (!res.ok) throw new Error('fetch failed');
+    const data = await res.json();
+    state.fullLogEntries = append ? [...state.fullLogEntries, ...data.entries] : data.entries;
+    state.fullLogNextBefore = data.nextBefore;
+  } catch {
+    showToast('No se pudo cargar el historial completo');
+  } finally {
+    state.fullLogLoading = false;
+    renderFullLogList();
+  }
 }
 
 // Estos chips viven en la franja de acciones del header (ver .header-filters en
@@ -2626,6 +2667,7 @@ el.logFilters.addEventListener('click', (e) => {
   if (!btn) return;
   state.logFilterEmail = btn.dataset.email || '';
   renderLog();
+  loadFullLog(state.logFilterEmail);
 });
 
 function jumpToConversation(packId) {
@@ -2638,6 +2680,8 @@ el.logList.addEventListener('click', (e) => {
   if (row) jumpToConversation(row.dataset.pack);
 });
 el.logList.addEventListener('keydown', activateRowOnEnterOrSpace('.log-entry'));
+
+el.logLoadMoreBtn.addEventListener('click', () => loadFullLog(state.logFilterEmail, { append: true }));
 
 el.liveNowList.addEventListener('click', (e) => {
   const row = e.target.closest('.live-now-row');
