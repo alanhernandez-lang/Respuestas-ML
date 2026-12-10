@@ -2428,7 +2428,7 @@ async function remindOneCategory(packId, token, cache, { categoria, askPatterns,
   // hilo), la que corra primero en el ciclo (este recordatorio, que corre antes)
   // deja el resultado listo para que planOneRefactura lo reutilice sin llamar a
   // Gemini otra vez, mientras no llegue un mensaje nuevo.
-  const { data, failed, ambiguousCardPayment } = await extractWithCache(categoria, record, extractFn, token);
+  const { data, failed, ambiguousCardPayment, genericRfc } = await extractWithCache(categoria, record, extractFn, token);
   // Gemini falló (caído/timeout): no se marca como evaluado, se reintenta en el
   // siguiente ciclo — hasta el tope de AUTOMATION_GEMINI_FAILURES_KEY (el cooldown
   // de fallas ya lo maneja extractWithCache internamente).
@@ -2438,16 +2438,28 @@ async function remindOneCategory(packId, token, cache, { categoria, askPatterns,
   // junto a CONFIRMED_FIELDS_KEY). Así, un dato ya confirmado nunca se le vuelve a
   // pedir al cliente, ni siquiera si Gemini es inconsistente entre una corrida y
   // otra o si el adjunto original ya salió de la ventana de los últimos 4 archivos.
-  // "forma_pago" ambiguo ("tarjeta" sin tipo) se queda fuera de lo confirmado a
-  // propósito — sigue contando como "faltante" hasta que el cliente aclare
-  // crédito o débito (ver ambiguousCardPayment en extractRefacturaData).
-  const keysToConfirm = ambiguousCardPayment
-    ? Object.keys(data).filter((key) => key !== 'forma_pago')
-    : Object.keys(data);
+  // "forma_pago" ambiguo ("tarjeta" sin tipo) y "rfc" genérico se quedan fuera de
+  // lo confirmado a propósito — el primero sigue contando como "faltante" hasta
+  // que el cliente aclare crédito o débito; el segundo nunca se da por bueno (ver
+  // ambiguousCardPayment/genericRfc en extractRefacturaData).
+  const keysToConfirm = Object.keys(data).filter((key) => {
+    if (ambiguousCardPayment && key === 'forma_pago') return false;
+    if (genericRfc && key === 'rfc') return false;
+    return true;
+  });
   await addConfirmedFields(categoria, packId, keysToConfirm);
   const confirmed = await getConfirmedFields(categoria, packId);
   const missing = Object.keys(fieldLabels).filter((key) => !confirmed.has(key));
   const totalFields = Object.keys(fieldLabels).length;
+  // RFC genérico (XAXX.../XEXX..., "Público en general"): a pedido explícito de
+  // Alan/Getzemany (2026-12-10), esto NO se automatiza en absoluto — ni se vuelve
+  // a pedir el RFC (ya dio uno, solo que genérico) ni se manda ningún otro
+  // recordatorio; se deja tal cual para que Getzemany lo revise ella a mano desde
+  // el borrador normal de la conversación.
+  if (categoria === 'refactura' && genericRfc) {
+    await markReminded(categoria, packId, questionDate);
+    return;
+  }
   // Ni completo (no hay nada que recordar) ni en cero (el cliente todavía no
   // contestó nada — insistir antes de que responda algo sería puro spam):
   // recordamos solo el caso de en medio, datos parciales.
@@ -2655,19 +2667,27 @@ async function sendFacturaFirstContactForRecord(packId, token, cache) {
   let label = 'Automatización (primer contacto — solicitud de factura)';
   const totalFields = Object.keys(REFACTURA_FIELD_LABELS).length;
   {
-    const { data, failed, ambiguousCardPayment } = await extractRefacturaData(record.messages, token, process.env.GEMINI_API_KEY);
+    const { data, failed, ambiguousCardPayment, genericRfc } = await extractRefacturaData(record.messages, token, process.env.GEMINI_API_KEY);
     if (failed) { // Gemini falló: se reintenta en el siguiente ciclo, hasta el tope
       await recordAutomationGeminiFailure('factura-primer-contacto', packId, questionDate);
       return;
     }
-    // "forma_pago" ambiguo ("tarjeta" sin tipo) se queda fuera de lo confirmado a
-    // propósito — ver el mismo comentario en remindOneCategory.
-    const keysToConfirm = ambiguousCardPayment
-      ? Object.keys(data).filter((key) => key !== 'forma_pago')
-      : Object.keys(data);
+    // "forma_pago" ambiguo ("tarjeta" sin tipo) y "rfc" genérico se quedan fuera
+    // de lo confirmado a propósito — ver el mismo comentario en remindOneCategory.
+    const keysToConfirm = Object.keys(data).filter((key) => {
+      if (ambiguousCardPayment && key === 'forma_pago') return false;
+      if (genericRfc && key === 'rfc') return false;
+      return true;
+    });
     await addConfirmedFields('refactura', packId, keysToConfirm);
     const confirmed = await getConfirmedFields('refactura', packId);
     const missing = Object.keys(REFACTURA_FIELD_LABELS).filter((key) => !confirmed.has(key));
+    // RFC genérico: tampoco se automatiza el primer contacto — se deja para
+    // revisión humana (ver el mismo comentario en remindOneCategory).
+    if (genericRfc) {
+      await markFacturaFirstContactEvaluated(packId, questionDate);
+      return;
+    }
     if (missing.length === 0) {
       await markFacturaFirstContactEvaluated(packId, questionDate);
       return;
