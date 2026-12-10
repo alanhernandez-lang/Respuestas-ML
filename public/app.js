@@ -2499,9 +2499,9 @@ function renderChatPanel() {
 
   el.chatAvatar.innerHTML = avatarHtml(r.buyerName);
   el.chatTitle.textContent = r.buyerName;
-  // El detalle del pedido ya vive en la ficha de abajo (orderCardHtml); aquí basta
-  // con el número para ubicarlo de un vistazo junto al nombre.
-  el.chatItem.textContent = `Pedido ${r.orderId || '—'}`;
+  // Todo el detalle del pedido vive en la ficha (orderCardHtml), una sola vez — el
+  // encabezado queda solo con nombre, estrella y tiempo de espera.
+  el.chatItem.hidden = true;
   el.chatOrderCard.innerHTML = orderCardHtml(r);
 
   const isFlagged = state.flags.has(r.packId);

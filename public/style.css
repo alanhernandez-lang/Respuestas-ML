@@ -2108,12 +2108,10 @@ input[type="search"] {
   background: none;
   box-shadow: none;
 }
-.chat-draft-panel .draft-card-header {
-  gap: 0.6rem;
-  padding: 0;
-  margin: 0 0 0.65rem;
-  border-bottom: none;
-}
+/* En el chat, cliente/pedido/tiempo ya están en el encabezado y en la ficha del
+   pedido — repetirlos aquí solo le quitaba alto al hilo. (En otras vistas donde se
+   use draftCardHtml el encabezado sí se muestra.) */
+.chat-draft-panel .draft-card-header { display: none; }
 .chat-draft-panel .avatar { width: 28px; height: 28px; font-size: 0.68rem; }
 .chat-draft-panel .draft-card-title-row { align-items: center; }
 .chat-draft-panel .draft-card-title-row strong { font-size: 0.9rem; }
