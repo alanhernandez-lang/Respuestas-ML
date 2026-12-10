@@ -77,6 +77,7 @@ const el = {
   chatAvatar: document.getElementById('chatAvatar'),
   chatTitle: document.getElementById('chatTitle'),
   chatItem: document.getElementById('chatItem'),
+  chatOrderCard: document.getElementById('chatOrderCard'),
   chatThread: document.getElementById('chatThread'),
   chatDraftPanel: document.getElementById('chatDraftPanel'),
   chatAnsweredBy: document.getElementById('chatAnsweredBy'),
@@ -1730,6 +1731,54 @@ function saleInfoHtml(r) {
   return bits.join(' ');
 }
 
+// Solo la hora (12:34 p.m.) — para las burbujas del hilo, donde el día ya lo da el
+// separador de fecha.
+function fmtClock(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
+}
+
+// Ficha del pedido arriba del hilo: producto (con liga a la publicación), número de
+// pedido con botón de copiar, fecha de venta, estatus de envío / FULL y liga a la
+// venta en Mercado Libre. Todo sale de campos que ya trae cada registro.
+function orderCardHtml(r) {
+  const saleDate = fmtSaleDate(r.saleDate);
+  const shipping = [
+    r.shippingStatusLabel ? `<span class="badge shipping-badge">${escapeHtml(r.shippingStatusLabel)}</span>` : '',
+    r.isFull ? '<span class="badge full-badge" title="Fulfillment: Mercado Libre gestiona el envío">FULL</span>' : '',
+  ].join(' ').trim();
+  const field = (label, value) => `
+    <div class="order-field">
+      <span class="order-field-label">${label}</span>
+      <span class="order-field-value">${value}</span>
+    </div>`;
+  return `
+    <div class="order-product">
+      <span class="order-product-icon" aria-hidden="true">📦</span>
+      <div class="order-product-title">${itemTitlesHtml(r)}</div>
+    </div>
+    <div class="order-fields">
+      ${field('Pedido', `${escapeHtml(r.orderId || '—')}${r.orderId ? ` <button type="button" class="order-copy" data-copy="${escapeHtml(r.orderId)}" aria-label="Copiar número de pedido" title="Copiar número de pedido">⧉</button>` : ''}`)}
+      ${saleDate ? field('Vendido', escapeHtml(saleDate)) : ''}
+      ${shipping ? field('Envío', shipping) : ''}
+      ${r.isRefacturaCandidate ? field('Factura', '<span class="badge refactura">🧾 Refactura</span>') : ''}
+      ${r.orderUrl ? `<a class="order-ml-link" href="${escapeHtml(r.orderUrl)}" target="_blank" rel="noopener">Ver venta en ML ↗</a>` : ''}
+    </div>
+  `;
+}
+
+el.chatOrderCard.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.order-copy');
+  if (!btn) return;
+  try {
+    await navigator.clipboard.writeText(btn.dataset.copy);
+    btn.textContent = '✓';
+    setTimeout(() => { btn.textContent = '⧉'; }, 1200);
+  } catch {
+    showToast('No se pudo copiar el número de pedido');
+  }
+});
+
 function fmtTime(iso) {
   if (!iso) return '';
   return new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' });
@@ -2450,8 +2499,10 @@ function renderChatPanel() {
 
   el.chatAvatar.innerHTML = avatarHtml(r.buyerName);
   el.chatTitle.textContent = r.buyerName;
-  const chatSaleInfo = saleInfoHtml(r);
-  el.chatItem.innerHTML = `Pedido ${escapeHtml(r.orderId || '—')} · ${itemTitlesHtml(r)}${chatSaleInfo ? ` · ${chatSaleInfo}` : ''}`;
+  // El detalle del pedido ya vive en la ficha de abajo (orderCardHtml); aquí basta
+  // con el número para ubicarlo de un vistazo junto al nombre.
+  el.chatItem.textContent = `Pedido ${r.orderId || '—'}`;
+  el.chatOrderCard.innerHTML = orderCardHtml(r);
 
   const isFlagged = state.flags.has(r.packId);
   el.chatFlagBtn.textContent = isFlagged ? '★' : '☆';
@@ -2476,7 +2527,15 @@ function renderChatPanel() {
   }
 
   const ATTACHMENT_PLACEHOLDER_TEXTS = ['[imagen adjunta]', '[PDF adjunto]', '[imagen y PDF adjuntos]'];
-  const messagesHtml = r.messages.map((m) => {
+  // Mensajes del cliente que llegaron DESPUÉS de la última respuesta del vendedor:
+  // son los que falta contestar. Solo se marcan mientras la conversación sigue
+  // pendiente (en una ya respondida no hay nada "nuevo" que atender).
+  let lastSellerIndex = -1;
+  r.messages.forEach((m, i) => { if (m.sender === 'vendedor') lastSellerIndex = i; });
+  const markNew = r.status === 'pendiente';
+  let prevDay = null;
+  let newDividerShown = false;
+  const messagesHtml = r.messages.map((m, i) => {
     const hasRealText = m.text && !ATTACHMENT_PLACEHOLDER_TEXTS.includes(m.text);
     const attachmentsHtml = (m.attachments || []).map((a) => {
       const src = `/api/attachments/${encodeURIComponent(a.filename)}?siteId=${encodeURIComponent(a.siteId || '')}`;
@@ -2486,9 +2545,22 @@ function renderChatPanel() {
       }
       return `<a class="msg-image-link" href="${src}" target="_blank" rel="noopener"><img class="msg-image" src="${src}" alt="Imagen adjunta del cliente" loading="lazy" /></a>`;
     }).join('');
+    // Separador de día (Hoy / Ayer / 8 de diciembre de 2026) cuando cambia la fecha,
+    // para que cada burbuja solo cargue la hora.
+    const day = m.date ? new Date(m.date).toDateString() : null;
+    const dayHtml = day && day !== prevDay
+      ? `<div class="thread-divider thread-day"><span>${escapeHtml(dayLabel(m.date))}</span></div>`
+      : '';
+    prevDay = day || prevDay;
+    const isNew = markNew && m.sender === 'cliente' && i > lastSellerIndex;
+    const newHtml = isNew && !newDividerShown
+      ? '<div class="thread-divider thread-new"><span>Sin responder</span></div>'
+      : '';
+    if (isNew) newDividerShown = true;
     return `
-      <div class="msg ${m.sender}">
-        <div class="meta">${m.sender === 'cliente' ? 'Cliente' : 'Vendedor'} · ${fmtDate(m.date)}</div>
+      ${dayHtml}${newHtml}
+      <div class="msg ${m.sender}${isNew ? ' msg-new' : ''}">
+        <div class="meta"><span class="meta-who">${m.sender === 'cliente' ? 'Cliente' : 'Vendedor'}</span><time datetime="${escapeHtml(m.date || '')}" title="${escapeHtml(fmtDate(m.date))}">${fmtClock(m.date)}</time></div>
         ${hasRealText ? `<div>${escapeHtml(m.text)}</div>` : ''}
         ${attachmentsHtml}
       </div>

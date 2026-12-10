@@ -1987,6 +1987,104 @@ input[type="search"] {
 .rail-footer .account-menu-wrap { margin-right: auto; }
 .rail-footer .account-menu-wrap .avatar { width: 34px; height: 34px; font-size: 0.76rem; }
 
+/* ============ Ficha del pedido (arriba del hilo) ============
+   Franja fija entre el encabezado del chat y el hilo: no se va con el scroll, así
+   que el contexto de la compra está a la vista mientras se lee y se contesta. */
+.order-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.75rem 1.35rem 0.85rem;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+.order-card:empty { display: none; }
+.order-product { display: flex; align-items: flex-start; gap: 0.55rem; min-width: 0; }
+.order-product-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 0.9rem;
+}
+.order-product-title { font-weight: 600; font-size: 0.92rem; line-height: 1.35; padding-top: 0.2rem; min-width: 0; }
+.order-product-title .ml-link { white-space: normal; color: var(--text); }
+.order-product-title .ml-link:hover { color: var(--accent); }
+.order-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.4rem; padding-left: calc(28px + 0.55rem); }
+.order-field { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; }
+.order-field-label {
+  color: var(--muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.order-field-value { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.order-copy {
+  min-height: 24px;
+  min-width: 24px;
+  padding: 0 0.3rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.order-copy:hover { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); }
+.order-ml-link {
+  margin-left: auto;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.order-ml-link:hover { text-decoration: underline; }
+
+/* ============ Hilo: separadores de día y mensajes sin responder ============ */
+.thread-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.4rem 0 0.1rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.thread-divider::before,
+.thread-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.thread-divider span {
+  padding: 0.2rem 0.7rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.thread-new { color: var(--pending); }
+.thread-new::before,
+.thread-new::after { background: color-mix(in oklab, var(--pending) 40%, transparent); }
+.thread-new span { background: var(--pending-bg); border-color: color-mix(in oklab, var(--pending) 30%, transparent); }
+
+.msg .meta { display: flex; align-items: baseline; gap: 0.5rem; }
+.msg .meta time { font-variant-numeric: tabular-nums; }
+.meta-who { font-weight: 700; }
+/* Lo que falta contestar: borde naranja de "pendiente", además del separador
+   "Sin responder" de arriba (forma + texto, no solo color). */
+.msg.cliente.msg-new {
+  border-color: color-mix(in oklab, var(--pending) 45%, var(--border));
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--pending) 10%, transparent), var(--shadow-sm);
+}
+
+@media (max-width: 760px) {
+  .order-fields { padding-left: 0; }
+  .order-ml-link { margin-left: 0; }
+}
+
 /* ============ Caja de respuesta (borrador de la IA) ============
    Debajo del hilo, a todo lo ancho, como el cuadro de escribir de una app de
    mensajería: el ojo baja del último mensaje del cliente directo a la respuesta.
