@@ -476,7 +476,18 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'k') { e.preventDefault(); moveSelection(-1); return; }
   if (e.key === 'f') { e.preventDefault(); toggleFlag(state.selectedPackId); return; }
   if (e.key === 'e') { e.preventDefault(); el.chatDraftPanel.querySelector('.editBtn')?.click(); return; }
-  if (e.key === 'c') { e.preventDefault(); el.chatDraftPanel.querySelector('.copyBtn')?.click(); }
+  if (e.key === 'c') { e.preventDefault(); el.chatDraftPanel.querySelector('.copyBtn')?.click(); return; }
+  if (e.key === 'p') { e.preventDefault(); el.chatDraftPanel.querySelector('.publishBtn')?.click(); }
+});
+
+// Ctrl/⌘ + Enter dentro del borrador en edición = "Guardar y publicar" (que igual
+// pide confirmación). Va aparte del manejador global porque ese ignora a propósito
+// todo lo que se teclea dentro de campos de texto y todo lo que lleva Ctrl/⌘.
+el.chatDraftPanel.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
+  if (!e.target.classList?.contains('draft-edit-textarea')) return;
+  e.preventDefault();
+  el.chatDraftPanel.querySelector('.saveAndPublishBtn')?.click();
 });
 
 // Visor de imágenes: al hacer clic en una foto del hilo se amplía sobre la app en
@@ -1580,10 +1591,11 @@ function statusCountsHtml(records) {
   const chip = (status, cls, label) => `
     <button class="badge ${cls}" aria-selected="${state.statusFilter === status}" data-status="${status}">${label}</button>
   `;
-  return chip('', 'all', `Todas (${records.length})`)
-    + chip('pendiente', 'pendiente', `${STATUS_ICON.pendiente} ${counts.pendiente} pendiente${counts.pendiente === 1 ? '' : 's'}`)
-    + chip('mediacion', 'mediacion', `${STATUS_ICON.mediacion} ${counts.mediacion} mediaci${counts.mediacion === 1 ? 'ón' : 'ones'}`)
-    + chip('respondido', 'respondido', `${STATUS_ICON.respondido} ${counts.respondido} respondido${counts.respondido === 1 ? '' : 's'}`);
+  const lbl = (icon, text, n) => `<span class="chip-label"><span class="chip-icon" aria-hidden="true">${icon}</span>${text}</span><span class="chip-count">${n}</span>`;
+  return chip('', 'all', lbl('☰', 'Todas', records.length))
+    + chip('pendiente', 'pendiente', lbl(STATUS_ICON.pendiente, 'Pendientes', counts.pendiente))
+    + chip('mediacion', 'mediacion', lbl(STATUS_ICON.mediacion, 'Mediación', counts.mediacion))
+    + chip('respondido', 'respondido', lbl(STATUS_ICON.respondido, 'Respondidos', counts.respondido));
 }
 
 // Filtro aparte de "categoría" (refacturas / envíos acordados) — no reemplaza al de
@@ -1616,8 +1628,8 @@ function categoryCountsHtml(records) {
   const chip = (cat, label) => `
     <button class="badge ${cat}" aria-selected="${state.categoryFilter === cat}" data-category="${cat}">${label}</button>
   `;
-  return chip('refactura', `🧾 ${refacturas} refactura${refacturas === 1 ? '' : 's'}`)
-    + chip('envio_acordado', `📦 ${envios} acordado${envios === 1 ? '' : 's'}`);
+  return chip('refactura', `<span class="chip-label"><span class="chip-icon" aria-hidden="true">🧾</span>Refacturas</span><span class="chip-count">${refacturas}</span>`)
+    + chip('envio_acordado', `<span class="chip-label"><span class="chip-icon" aria-hidden="true">📦</span>Envíos acordados</span><span class="chip-count">${envios}</span>`);
 }
 
 function timeAgo(iso) {
@@ -2050,7 +2062,7 @@ function draftCardHtml(r) {
         </div>
         ${isEditing
           ? `<textarea class="draft-edit-textarea" rows="5">${escapeHtml(state.editingDraftText ?? r.draftAnswer.text)}</textarea>`
-          : `<div class="draft-text">${escapeHtml(r.draftAnswer.text)}</div>`}
+          : `<div class="draft-text" title="Clic para editar (e)">${escapeHtml(r.draftAnswer.text)}</div>`}
         <div class="draft-charcount ${overLimit ? 'char-count-over' : 'char-count'}">${len}/350${overLimit ? ' ⚠ excede el límite de ML' : ''}</div>
       </div>
 
@@ -2061,7 +2073,10 @@ function draftCardHtml(r) {
             ${bankBtnHtml}
             ${attachHtml}
           </div>
-          <button class="btn-primary saveEditBtn" data-pack="${r.packId}">Guardar cambios</button>
+          <div class="draft-actions-primary">
+            <button class="btn-secondary saveEditBtn" data-pack="${r.packId}">Guardar</button>
+            <button class="btn-primary saveAndPublishBtn" data-pack="${r.packId}" data-buyer="${escapeHtml(r.buyerName)}" title="Guarda el texto y lo envía a Mercado Libre (Ctrl/⌘ + Enter)">Guardar y publicar ↗</button>
+          </div>
         ` : `
           <div class="draft-actions-secondary">
             <button class="btn-secondary copyBtn" data-text="${escapeHtml(r.draftAnswer.text)}">Copiar</button>
@@ -2070,7 +2085,7 @@ function draftCardHtml(r) {
             ${bankBtnHtml}
             ${attachHtml}
           </div>
-          <button class="btn-primary publishBtn" data-pack="${r.packId}" data-buyer="${escapeHtml(r.buyerName)}">Publicar ↗</button>
+          <button class="btn-primary publishBtn" data-pack="${r.packId}" data-buyer="${escapeHtml(r.buyerName)}" title="Enviar a Mercado Libre (p)">Publicar ↗</button>
         `}
       </div>
 
@@ -2109,6 +2124,102 @@ function bankPickerHtml(r) {
   `;
 }
 
+// Guarda el texto del textarea de edición de la tarjeta donde vive `btn`.
+// Devuelve true si se guardó. `quiet` omite el toast (cuando sigue publicar).
+async function saveDraftEdit(btn, { quiet = false } = {}) {
+  const card = btn.closest('.draft-card');
+  const textarea = card.querySelector('.draft-edit-textarea');
+  const text = textarea.value.trim();
+  if (!text) {
+    showToast('El borrador no puede quedar vacío.');
+    return false;
+  }
+  const originalLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Guardando...';
+  try {
+    const res = await fetch(`/api/messages/${btn.dataset.pack}/draft`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Error desconocido');
+    state.editingPackId = null;
+    state.editingDraftText = null;
+    if (!quiet) showToast('Borrador guardado', 'success');
+    await loadMessages();
+    return true;
+  } catch (err) {
+    showToast(`Error al guardar: ${err.message}`);
+    btn.disabled = false;
+    btn.textContent = originalLabel;
+    return false;
+  }
+}
+
+// Siguiente conversación PENDIENTE después de `packId`, en el orden que la persona
+// tiene en pantalla (búsqueda/filtro/orden actuales) — para saltar directo a ella
+// al publicar, en vez de tener que buscarla a mano en la lista.
+function nextPendingAfter(packId) {
+  const ids = state.filteredIds || [];
+  const start = ids.indexOf(packId);
+  const ordered = start === -1 ? ids : [...ids.slice(start + 1), ...ids.slice(0, start)];
+  return ordered.find((id) => id !== packId
+    && state.records.find((x) => x.packId === id)?.status === 'pendiente') || null;
+}
+
+// Publica en Mercado Libre el borrador guardado de `packId` (con confirmación) y,
+// si sale bien, abre sola la siguiente conversación pendiente.
+async function publishDraft(packId, buyer, btn) {
+  const pending = state.pendingAttachments[packId];
+  if (pending?.uploading) {
+    showToast('Espera a que termine de subirse el PDF antes de publicar.');
+    return;
+  }
+  if (pending?.error) {
+    showToast('El PDF no se subió correctamente — quítalo o reinténtalo antes de publicar.');
+    return;
+  }
+  const confirmed = await showConfirm(
+    `¿Enviar esta respuesta a ${buyer} en Mercado Libre?\n\nEsta acción es real e irreversible.`,
+  );
+  if (!confirmed) return;
+  const nextId = nextPendingAfter(packId);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Publicando...';
+  }
+  try {
+    const res = await fetch(`/api/messages/${packId}/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ attachments: pending ? [{ filename: pending.filename, mimeType: pending.mimeType }] : [] }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Error desconocido');
+    delete state.pendingAttachments[packId];
+    await loadMessages();
+    // Solo se avanza si la persona sigue en la conversación que publicó (no la
+    // movemos si mientras tanto ya abrió otra) y si la siguiente sigue pendiente.
+    const next = nextId && state.records.find((x) => x.packId === nextId);
+    if (state.selectedPackId === packId && next?.status === 'pendiente') {
+      selectConversation(nextId);
+      el.conversationList.querySelector(`.conversation-item[data-pack="${CSS.escape(nextId)}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
+      showToast(`Respuesta publicada ✓ — siguiente: ${next.buyerName}`, 'success');
+    } else {
+      showToast('Respuesta publicada ✓ — no quedan más pendientes en esta vista', 'success');
+    }
+  } catch (err) {
+    showToast(`Error al publicar: ${err.message}`);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Publicar ↗';
+    }
+  }
+}
+
 async function handleDraftAction(e) {
   const copyBtn = e.target.closest('.copyBtn');
   if (copyBtn) {
@@ -2118,12 +2229,22 @@ async function handleDraftAction(e) {
     return;
   }
 
-  const editBtn = e.target.closest('.editBtn');
+  // Clic directo sobre el texto del borrador = entrar a editarlo (un paso menos que
+  // buscar el botón "Editar"). Si la persona está seleccionando texto para copiar un
+  // pedazo, no se interrumpe.
+  const draftTextEl = e.target.closest('.draft-text');
+  const editBtn = e.target.closest('.editBtn')
+    || (draftTextEl && !window.getSelection()?.toString() && draftTextEl.closest('.draft-card')?.querySelector('.editBtn'));
   if (editBtn) {
     const r = state.records.find((x) => x.packId === editBtn.dataset.pack);
     state.editingPackId = editBtn.dataset.pack;
     state.editingDraftText = r?.draftAnswer?.text ?? '';
     renderChatPanel();
+    const textarea = el.chatDraftPanel.querySelector('.draft-edit-textarea');
+    if (textarea) {
+      textarea.focus();
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    }
     return;
   }
 
@@ -2174,69 +2295,22 @@ async function handleDraftAction(e) {
 
   const saveEditBtn = e.target.closest('.saveEditBtn');
   if (saveEditBtn) {
-    const card = saveEditBtn.closest('.draft-card');
-    const textarea = card.querySelector('.draft-edit-textarea');
-    const text = textarea.value.trim();
-    if (!text) {
-      showToast('El borrador no puede quedar vacío.');
-      return;
-    }
-    saveEditBtn.disabled = true;
-    saveEditBtn.textContent = 'Guardando...';
-    try {
-      const res = await fetch(`/api/messages/${saveEditBtn.dataset.pack}/draft`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Error desconocido');
-      state.editingPackId = null;
-      state.editingDraftText = null;
-      showToast('Borrador guardado', 'success');
-      await loadMessages();
-    } catch (err) {
-      showToast(`Error al guardar: ${err.message}`);
-      saveEditBtn.disabled = false;
-      saveEditBtn.textContent = 'Guardar cambios';
-    }
+    await saveDraftEdit(saveEditBtn);
+    return;
+  }
+
+  // Editar + publicar en un solo paso (antes: Guardar → esperar → Publicar).
+  const saveAndPublishBtn = e.target.closest('.saveAndPublishBtn');
+  if (saveAndPublishBtn) {
+    const { pack, buyer } = saveAndPublishBtn.dataset;
+    const saved = await saveDraftEdit(saveAndPublishBtn, { quiet: true });
+    if (saved) await publishDraft(pack, buyer, null);
     return;
   }
 
   const publishBtn = e.target.closest('.publishBtn');
   if (publishBtn) {
-    const packId = publishBtn.dataset.pack;
-    const pending = state.pendingAttachments[packId];
-    if (pending?.uploading) {
-      showToast('Espera a que termine de subirse el PDF antes de publicar.');
-      return;
-    }
-    if (pending?.error) {
-      showToast('El PDF no se subió correctamente — quítalo o reinténtalo antes de publicar.');
-      return;
-    }
-    const confirmed = await showConfirm(
-      `¿Enviar esta respuesta a ${publishBtn.dataset.buyer} en Mercado Libre?\n\nEsta acción es real e irreversible.`,
-    );
-    if (!confirmed) return;
-    publishBtn.disabled = true;
-    publishBtn.textContent = 'Publicando...';
-    try {
-      const res = await fetch(`/api/messages/${packId}/publish`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ attachments: pending ? [{ filename: pending.filename, mimeType: pending.mimeType }] : [] }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Error desconocido');
-      delete state.pendingAttachments[packId];
-      showToast('Respuesta publicada correctamente', 'success');
-      await loadMessages();
-    } catch (err) {
-      showToast(`Error al publicar: ${err.message}`);
-      publishBtn.disabled = false;
-      publishBtn.textContent = 'Publicar';
-    }
+    await publishDraft(publishBtn.dataset.pack, publishBtn.dataset.buyer, publishBtn);
     return;
   }
 
@@ -2652,8 +2726,10 @@ el.viewSwitch?.addEventListener('keydown', (e) => {
   const currentIndex = tabs.indexOf(document.activeElement);
   if (currentIndex === -1) return;
   let nextIndex = null;
-  if (e.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
-  else if (e.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+  // Barra lateral (vertical) en pantallas anchas, horizontal en angostas: se aceptan
+  // ambas parejas de flechas.
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIndex = (currentIndex + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
   else if (e.key === 'Home') nextIndex = 0;
   else if (e.key === 'End') nextIndex = tabs.length - 1;
   if (nextIndex === null) return;
