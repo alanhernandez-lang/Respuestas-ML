@@ -1401,6 +1401,8 @@ app.use('/api/cron', cronRateLimit);
 const PUBLIC_PATHS = new Set([
   '/login.html',
   '/login-marvelsa.css',
+  '/favicon.svg',
+  '/favicon.ico',
   '/login-init.js',
   '/api/auth/google',
   '/api/auth/google/callback',
@@ -1436,6 +1438,9 @@ async function requireAuth(req, res, next) {
     res.status(500).json({ error: 'Error verificando sesión' });
   }
 }
+
+// Los navegadores piden /favicon.ico por defecto; se redirige al SVG.
+app.get('/favicon.ico', (req, res) => res.redirect(301, '/favicon.svg'));
 
 app.use(requireAuth);
 app.use(express.static(path.join(__dirname, 'public')));
