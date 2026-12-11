@@ -2280,9 +2280,24 @@ function buildRefacturaReminderText(missing) {
 // cliente qué se le está pidiendo).
 const FACTURA_TARJETA_AMBIGUA_TEXT = 'Buen día, estimado cliente:\nCon el fin de emitir su factura correctamente, le solicitamos apoye a confirmar el tipo de tarjeta con la que realizó su pago:\n• Tarjeta de crédito\n• Tarjeta de débito\nAgradecemos de antemano su atención y quedamos al pendiente a su respuesta.\nSaludos.';
 
-function pickRefacturaReminderText(missing, ambiguousCardPayment) {
-  if (ambiguousCardPayment && missing.length === 1 && missing[0] === 'forma_pago') {
-    return FACTURA_TARJETA_AMBIGUA_TEXT;
+// A pedido de Getzemany (2026-12-10): solo 5 formas de pago se pueden facturar
+// (efectivo, transferencia, tarjeta crédito/débito, intermediario de pagos) —
+// cualquier otra cosa que el cliente dé se rechaza con este texto en vez de
+// planificarse, y se le pide que confirme una de las válidas (ver
+// isInvalidFormaPago en lib/agent.js).
+const FACTURA_FORMA_PAGO_INVALIDA_TEXT = 'Buen día, estimado cliente:\nPor políticas de facturación, no es posible emitir su factura con la forma de pago que nos indica. Las formas de pago que podemos facturar son:\n• Efectivo\n• Transferencia\n• Tarjeta de crédito\n• Tarjeta de débito\n• Intermediario de pagos (PayPal, Mercado Pago, etc.)\nLe pedimos de favor nos confirme cuál de estas opciones corresponde a su compra.\nSaludos.';
+
+// Mismo criterio que arriba, pero para los dos regímenes fiscales que Getzemany
+// marcó como no facturables (ver isInvalidRegimenFiscal en lib/agent.js).
+const FACTURA_REGIMEN_INVALIDO_TEXT = 'Buen día, estimado cliente:\nPor políticas de facturación, no es posible emitir su factura con el régimen fiscal que nos indica. Le solicitamos nos comparta un régimen fiscal distinto para poder continuar con su facturación.\nAgradecemos de antemano su atención y quedamos al pendiente a su respuesta.\nSaludos.';
+
+function pickRefacturaReminderText(missing, { ambiguousCardPayment, invalidFormaPago, invalidRegimenFiscal } = {}) {
+  if (missing.length === 1 && missing[0] === 'forma_pago') {
+    if (ambiguousCardPayment) return FACTURA_TARJETA_AMBIGUA_TEXT;
+    if (invalidFormaPago) return FACTURA_FORMA_PAGO_INVALIDA_TEXT;
+  }
+  if (missing.length === 1 && missing[0] === 'regimen_fiscal' && invalidRegimenFiscal) {
+    return FACTURA_REGIMEN_INVALIDO_TEXT;
   }
   return buildRefacturaReminderText(missing);
 }
@@ -2428,7 +2443,7 @@ async function remindOneCategory(packId, token, cache, { categoria, askPatterns,
   // hilo), la que corra primero en el ciclo (este recordatorio, que corre antes)
   // deja el resultado listo para que planOneRefactura lo reutilice sin llamar a
   // Gemini otra vez, mientras no llegue un mensaje nuevo.
-  const { data, failed, ambiguousCardPayment, genericRfc } = await extractWithCache(categoria, record, extractFn, token);
+  const { data, failed, ambiguousCardPayment, invalidFormaPago, genericRfc, invalidRegimenFiscal } = await extractWithCache(categoria, record, extractFn, token);
   // Gemini falló (caído/timeout): no se marca como evaluado, se reintenta en el
   // siguiente ciclo — hasta el tope de AUTOMATION_GEMINI_FAILURES_KEY (el cooldown
   // de fallas ya lo maneja extractWithCache internamente).
@@ -2438,13 +2453,13 @@ async function remindOneCategory(packId, token, cache, { categoria, askPatterns,
   // junto a CONFIRMED_FIELDS_KEY). Así, un dato ya confirmado nunca se le vuelve a
   // pedir al cliente, ni siquiera si Gemini es inconsistente entre una corrida y
   // otra o si el adjunto original ya salió de la ventana de los últimos 4 archivos.
-  // "forma_pago" ambiguo ("tarjeta" sin tipo) y "rfc" genérico se quedan fuera de
-  // lo confirmado a propósito — el primero sigue contando como "faltante" hasta
-  // que el cliente aclare crédito o débito; el segundo nunca se da por bueno (ver
-  // ambiguousCardPayment/genericRfc en extractRefacturaData).
+  // "forma_pago" ambiguo/inválida, "rfc" genérico y "regimen_fiscal" inválido se
+  // quedan fuera de lo confirmado a propósito — ninguno se da por bueno con ese
+  // valor (ver estas mismas banderas en extractRefacturaData).
   const keysToConfirm = Object.keys(data).filter((key) => {
-    if (ambiguousCardPayment && key === 'forma_pago') return false;
+    if ((ambiguousCardPayment || invalidFormaPago) && key === 'forma_pago') return false;
     if (genericRfc && key === 'rfc') return false;
+    if (invalidRegimenFiscal && key === 'regimen_fiscal') return false;
     return true;
   });
   await addConfirmedFields(categoria, packId, keysToConfirm);
@@ -2512,10 +2527,15 @@ async function remindOneCategory(packId, token, cache, { categoria, askPatterns,
 
   // Solo aplica a refactura (es el único fieldLabels con "forma_pago"/tarjeta) —
   // envío acordado sigue con su buildText de siempre, sin tocar.
-  const textToSend = categoria === 'refactura' ? pickRefacturaReminderText(missing, ambiguousCardPayment) : buildText(missing);
-  const labelToUse = categoria === 'refactura' && textToSend === FACTURA_TARJETA_AMBIGUA_TEXT
-    ? 'Automatización (tipo de tarjeta)'
-    : label;
+  const textToSend = categoria === 'refactura'
+    ? pickRefacturaReminderText(missing, { ambiguousCardPayment, invalidFormaPago, invalidRegimenFiscal })
+    : buildText(missing);
+  let labelToUse = label;
+  if (categoria === 'refactura') {
+    if (textToSend === FACTURA_TARJETA_AMBIGUA_TEXT) labelToUse = 'Automatización (tipo de tarjeta)';
+    else if (textToSend === FACTURA_FORMA_PAGO_INVALIDA_TEXT) labelToUse = 'Automatización (forma de pago inválida)';
+    else if (textToSend === FACTURA_REGIMEN_INVALIDO_TEXT) labelToUse = 'Automatización (régimen fiscal inválido)';
+  }
 
   try {
     await withLock(`lock:pack:${packId}`, 30000, () => sendAutomatedMessage(packId, textToSend, labelToUse));
@@ -2667,16 +2687,18 @@ async function sendFacturaFirstContactForRecord(packId, token, cache) {
   let label = 'Automatización (primer contacto — solicitud de factura)';
   const totalFields = Object.keys(REFACTURA_FIELD_LABELS).length;
   {
-    const { data, failed, ambiguousCardPayment, genericRfc } = await extractRefacturaData(record.messages, token, process.env.GEMINI_API_KEY);
+    const { data, failed, ambiguousCardPayment, invalidFormaPago, genericRfc, invalidRegimenFiscal } = await extractRefacturaData(record.messages, token, process.env.GEMINI_API_KEY);
     if (failed) { // Gemini falló: se reintenta en el siguiente ciclo, hasta el tope
       await recordAutomationGeminiFailure('factura-primer-contacto', packId, questionDate);
       return;
     }
-    // "forma_pago" ambiguo ("tarjeta" sin tipo) y "rfc" genérico se quedan fuera
-    // de lo confirmado a propósito — ver el mismo comentario en remindOneCategory.
+    // "forma_pago" ambiguo/inválida, "rfc" genérico y "regimen_fiscal" inválido se
+    // quedan fuera de lo confirmado a propósito — ver el mismo comentario en
+    // remindOneCategory.
     const keysToConfirm = Object.keys(data).filter((key) => {
-      if (ambiguousCardPayment && key === 'forma_pago') return false;
+      if ((ambiguousCardPayment || invalidFormaPago) && key === 'forma_pago') return false;
       if (genericRfc && key === 'rfc') return false;
+      if (invalidRegimenFiscal && key === 'regimen_fiscal') return false;
       return true;
     });
     await addConfirmedFields('refactura', packId, keysToConfirm);
@@ -2693,10 +2715,11 @@ async function sendFacturaFirstContactForRecord(packId, token, cache) {
       return;
     }
     if (missing.length < totalFields) {
-      textToSend = pickRefacturaReminderText(missing, ambiguousCardPayment);
-      label = textToSend === FACTURA_TARJETA_AMBIGUA_TEXT
-        ? 'Automatización (tipo de tarjeta)'
-        : 'Automatización (primer contacto — datos de refactura faltantes)';
+      textToSend = pickRefacturaReminderText(missing, { ambiguousCardPayment, invalidFormaPago, invalidRegimenFiscal });
+      if (textToSend === FACTURA_TARJETA_AMBIGUA_TEXT) label = 'Automatización (tipo de tarjeta)';
+      else if (textToSend === FACTURA_FORMA_PAGO_INVALIDA_TEXT) label = 'Automatización (forma de pago inválida)';
+      else if (textToSend === FACTURA_REGIMEN_INVALIDO_TEXT) label = 'Automatización (régimen fiscal inválido)';
+      else label = 'Automatización (primer contacto — datos de refactura faltantes)';
     }
   }
 
