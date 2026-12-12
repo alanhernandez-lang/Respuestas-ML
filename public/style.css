@@ -855,7 +855,11 @@ main {
 }
 
 .chat-sidebar {
-  width: 340px;
+  /* A pedido de Avigail (2026-12-12): la lista de clientes le quitaba mucho
+     volumen al espacio de contestar (antes 340px) — se angosta a 296px; los
+     nombres/badges/preview ya truncan con ellipsis (ver .conversation-item), así
+     que no se rompen con menos ancho. */
+  width: 296px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
