@@ -1170,7 +1170,7 @@ input[type="search"] {
 
 .chat-draft-panel {
   flex-shrink: 0;
-  max-height: 45vh;
+  max-height: 32vh;
   overflow-y: auto;
   padding: 0.9rem 1.25rem;
   border-top: 1px solid var(--border);
@@ -2094,7 +2094,12 @@ input[type="search"] {
 .chat-draft-panel {
   position: relative;
   z-index: 1;
-  max-height: 52vh;
+  /* A pedido de Getzemany (2026-12-12, caso real con captura): con 52vh este panel
+     se comía la mayor parte del alto del chat y casi no dejaba ver la conversación
+     con el cliente arriba — se baja a 32vh para que el hilo (lo prioritario para
+     leer) tenga siempre la mayoría del espacio; el borrador sigue con scroll
+     propio (overflow-y: auto, heredado de la regla de arriba) si no alcanza. */
+  max-height: 32vh;
   padding: 0.85rem 1.35rem 1.1rem;
   background: var(--surface);
   border-top: 1px solid var(--border);
