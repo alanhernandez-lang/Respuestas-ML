@@ -7,8 +7,25 @@ const state = {
   viewers: {},
   presenceInterval: null,
   statusFilter: '',
+  // '' (todas) / 'refactura' / 'envio_acordado' — filtro independiente del de estado
+  // (pendiente/mediación/respondido): una refactura o un envío acordado puede estar
+  // en cualquiera de esos tres estados, así que se combina con él en vez de
+  // reemplazarlo (ver matchesCategory en render()).
+  categoryFilter: '',
   logEntries: [],
+  // Conteo acumulado por persona/día, clave "YYYY-MM-DD|email" → cantidad — viene
+  // de /api/answer-counts (ver ANSWER_COUNTS_KEY en el server), NUNCA se recorta.
+  // A diferencia de logEntries (las últimas 1000 respuestas de TODO el equipo,
+  // pensadas para el banco de respuestas), esto es lo que alimenta la gráfica de
+  // "respuestas por persona" y los contadores junto a cada nombre en la Bitácora.
+  answerCounts: {},
   logFilterEmail: '',
+  // Historial COMPLETO (sin el recorte de las 1000 de logEntries) para el filtro
+  // de Bitácora actualmente seleccionado — viene de /api/full-log, paginado con
+  // "Cargar más" (ver loadFullLog()/fullLogNextBefore).
+  fullLogEntries: [],
+  fullLogNextBefore: null,
+  fullLogLoading: false,
   bank: [],
   // Preferencias de uso diario que sí importa recordar entre sesiones, pero que no
   // necesitan vivir en el servidor (son de cómo cada persona quiere ver la lista, no
@@ -47,9 +64,12 @@ const state = {
 const el = {
   search: document.getElementById('search'),
   syncBtn: document.getElementById('syncBtn'),
+  regenPendingBtn: document.getElementById('regenPendingBtn'),
   syncInfo: document.getElementById('syncInfo'),
   userEmail: document.getElementById('userEmail'),
+  userAvatar: document.getElementById('userAvatar'),
   statusCounts: document.getElementById('statusCounts'),
+  categoryCounts: document.getElementById('categoryCounts'),
   conversationList: document.getElementById('conversationList'),
   empty: document.getElementById('emptyState'),
   chatEmpty: document.getElementById('chatEmpty'),
@@ -57,6 +77,7 @@ const el = {
   chatAvatar: document.getElementById('chatAvatar'),
   chatTitle: document.getElementById('chatTitle'),
   chatItem: document.getElementById('chatItem'),
+  chatOrderCard: document.getElementById('chatOrderCard'),
   chatThread: document.getElementById('chatThread'),
   chatDraftPanel: document.getElementById('chatDraftPanel'),
   chatAnsweredBy: document.getElementById('chatAnsweredBy'),
@@ -77,6 +98,7 @@ const el = {
   logFilters: document.getElementById('logFilters'),
   logList: document.getElementById('logList'),
   logEmptyState: document.getElementById('logEmptyState'),
+  logLoadMoreBtn: document.getElementById('logLoadMoreBtn'),
   chartToggleBtn: document.getElementById('chartToggleBtn'),
   chartPanel: document.getElementById('chartPanel'),
   chartRangeLabel: document.getElementById('chartRangeLabel'),
@@ -103,6 +125,11 @@ const el = {
   sortMode: document.getElementById('sortMode'),
   flagFilterBtn: document.getElementById('flagFilterBtn'),
   readFilterBtn: document.getElementById('readFilterBtn'),
+  filtersMenuBtn: document.getElementById('filtersMenuBtn'),
+  filtersMenu: document.getElementById('filtersMenu'),
+  accountMenuBtn: document.getElementById('accountMenuBtn'),
+  accountMenu: document.getElementById('accountMenu'),
+  syncWarning: document.getElementById('syncWarning'),
   shortcutsBtn: document.getElementById('shortcutsBtn'),
   shortcutsOverlay: document.getElementById('shortcutsOverlay'),
   shortcutsClose: document.getElementById('shortcutsClose'),
@@ -203,7 +230,7 @@ function toggleTheme() {
     || (!document.documentElement.getAttribute('data-theme') && prefersDark);
   const next = currentlyDark ? 'light' : 'dark';
   localStorage.setItem('theme', next);
-  applyTheme(next);
+  withViewTransition(() => applyTheme(next));
 }
 
 el.themeToggle.addEventListener('click', toggleTheme);
@@ -352,13 +379,64 @@ el.shortcutsOverlay.addEventListener('click', (e) => {
   if (e.target === el.shortcutsOverlay) closeShortcuts();
 });
 
+// Popovers chicos anclados a un botón (menú "⋯" de filtros del sidebar, menú de
+// cuenta del header) — a diferencia de los overlays de arriba, no bloquean el resto
+// de la app: se cierran solos con clic afuera, Escape, o al abrirse otro.
+let openPopover = null;
+
+function setupPopover(trigger, panel, { onOpen } = {}) {
+  const control = { close };
+  function open() {
+    openPopover?.close();
+    onOpen?.();
+    panel.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    document.addEventListener('keydown', onKeydown);
+    // Sin el setTimeout, el propio clic que abre el popover burbujea hasta este mismo
+    // listener de document y lo cerraría en el acto.
+    setTimeout(() => document.addEventListener('click', onOutsideClick), 0);
+    openPopover = control;
+  }
+  function close() {
+    if (panel.hidden) return;
+    panel.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('keydown', onKeydown);
+    document.removeEventListener('click', onOutsideClick);
+    if (openPopover === control) openPopover = null;
+  }
+  function onKeydown(e) {
+    if (e.key !== 'Escape') return;
+    close();
+    trigger.focus();
+  }
+  function onOutsideClick(e) {
+    if (!panel.contains(e.target) && !trigger.contains(e.target)) close();
+  }
+  trigger.addEventListener('click', () => (panel.hidden ? open() : close()));
+  return control;
+}
+
+// .filters-menu es position:fixed (ver comentario en style.css sobre por qué), así
+// que su posición no la resuelve el flujo normal — se calcula a mano contra el botón
+// cada vez que se abre.
+setupPopover(el.filtersMenuBtn, el.filtersMenu, {
+  onOpen: () => {
+    const r = el.filtersMenuBtn.getBoundingClientRect();
+    el.filtersMenu.style.top = `${r.bottom + 8}px`;
+    el.filtersMenu.style.right = `${window.innerWidth - r.right}px`;
+  },
+});
+setupPopover(el.accountMenuBtn, el.accountMenu);
+
 // Atajos de teclado para quien use la herramienta muchas horas al día (ver también
 // el modal de ayuda que abre "?", con la lista completa). Se ignoran por completo
 // mientras la persona esté escribiendo en un campo de texto (isEditableField) o
 // mientras haya un modal propio abierto (confirmación/imagen/atajos), que ya manejan
 // su propio teclado.
 document.addEventListener('keydown', (e) => {
-  if (!el.confirmOverlay.hidden || !el.lightboxOverlay.hidden || !el.shortcutsOverlay.hidden) return;
+  if (!el.confirmOverlay.hidden || !el.lightboxOverlay.hidden || !el.shortcutsOverlay.hidden
+    || !el.filtersMenu.hidden || !el.accountMenu.hidden) return;
 
   // Sin esto, cualquier combinación con Ctrl/Cmd/Alt donde la tecla coincida con uno
   // de nuestros atajos de letra sin modificador (sobre todo Ctrl/Cmd+F "buscar en la
@@ -445,8 +523,11 @@ async function loadUserEmail() {
     if (!res.ok) return;
     const data = await res.json();
     if (data.email) {
-      el.userEmail.textContent = shortName(data.email);
+      const name = shortName(data.email);
+      el.userEmail.textContent = name;
       el.userEmail.title = data.email;
+      el.userAvatar.textContent = initials(name);
+      el.userAvatar.classList.add(avatarColorClass(name));
     }
   } catch {
     // No es crítico para el uso de la app si esto falla, se omite en silencio.
@@ -535,10 +616,39 @@ function renderLiveNow() {
   });
 }
 
+// Envuelve un cambio de DOM en una View Transition cuando el navegador la soporta
+// (la animación en sí vive en style.css, sección "Movimiento"). Sin soporte, o con
+// prefers-reduced-motion, el cambio se aplica directo, igual que antes.
+// Devuelve una promesa que se cumple cuando el DOM YA cambió (con transición, el
+// callback corre de forma asíncrona) — para quien necesite enfocar algo de la vista
+// nueva justo después.
+function withViewTransition(update) {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!document.startViewTransition || reduce) {
+    update();
+    return Promise.resolve();
+  }
+  return document.startViewTransition(update).updateCallbackDone.catch(() => {});
+}
+
 function switchView(view) {
   const isMessages = view === 'messages';
   const isLog = view === 'log';
   const isBank = view === 'bank';
+  const updated = withViewTransition(() => applyViewVisibility(isMessages, isLog, isBank));
+  if (isLog) {
+    stopPresenceHeartbeat();
+    refreshLog();
+  } else if (isBank) {
+    stopPresenceHeartbeat();
+    refreshBank();
+  } else if (state.selectedPackId) {
+    startPresenceHeartbeat(state.selectedPackId);
+  }
+  return updated;
+}
+
+function applyViewVisibility(isMessages, isLog, isBank) {
   el.viewMessages.hidden = !isMessages;
   el.viewLog.hidden = !isLog;
   el.viewBank.hidden = !isBank;
@@ -552,15 +662,6 @@ function switchView(view) {
   el.tabMessages.setAttribute('tabindex', isMessages ? '0' : '-1');
   el.tabLog.setAttribute('tabindex', isLog ? '0' : '-1');
   el.tabBank.setAttribute('tabindex', isBank ? '0' : '-1');
-  if (isLog) {
-    stopPresenceHeartbeat();
-    refreshLog();
-  } else if (isBank) {
-    stopPresenceHeartbeat();
-    refreshBank();
-  } else if (state.selectedPackId) {
-    startPresenceHeartbeat(state.selectedPackId);
-  }
 }
 
 async function refreshBank() {
@@ -633,8 +734,9 @@ el.bankList.addEventListener('click', async (e) => {
     state.editingDraftText = useInChatBtn.dataset.text;
     state.bankPickerOpenFor = null;
     renderChatPanel();
-    switchView('messages');
-    el.chatDraftPanel.querySelector('.draft-edit-textarea')?.focus();
+    switchView('messages').then(() => {
+      el.chatDraftPanel.querySelector('.draft-edit-textarea')?.focus();
+    });
     showToast(
       looksOrderSpecific(useInChatBtn.dataset.text)
         ? 'Respuesta insertada — esta trae un dato específico del pedido original (ej. número de guía): verifica y actualízalo antes de publicar.'
@@ -646,12 +748,20 @@ el.bankList.addEventListener('click', async (e) => {
 
 async function refreshLog() {
   try {
-    const res = await fetch('/api/log');
-    if (!res.ok) return;
-    const data = await res.json();
+    const [logRes, countsRes] = await Promise.all([fetch('/api/log'), fetch('/api/answer-counts')]);
+    if (!logRes.ok) return;
+    const data = await logRes.json();
     state.logEntries = data.entries || [];
+    // /api/answer-counts es el conteo acumulado por persona/día (nunca se recorta,
+    // ver ANSWER_COUNTS_KEY en el server) — si por lo que sea falla, seguimos con
+    // lo que ya había en state.answerCounts en vez de tumbar toda la bitácora.
+    if (countsRes.ok) {
+      const countsData = await countsRes.json();
+      state.answerCounts = countsData.counts || {};
+    }
     renderLog();
     renderChart();
+    loadFullLog(state.logFilterEmail);
   } catch {
     showToast('No se pudo cargar la bitácora');
   }
@@ -687,6 +797,15 @@ function chartDayKey(dateLike) {
 function formatChartDayLabel(key) {
   const [y, m, d] = key.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+}
+
+// Misma idea que formatChartDayLabel pero devolviendo el Date en sí (medianoche
+// local) — las claves de state.answerCounts vienen como "YYYY-MM-DD|email" y el
+// día ya lo calculó el server en hora de México (ver mexicoDayKey), así que aquí
+// solo hace falta parsear el string, no convertir husos horarios de nuevo.
+function chartDayKeyToDate(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
 }
 
 // Rango personalizado elegido a mano: { custom: true, from: 'YYYY-MM-DD', to: 'YYYY-MM-DD' }
@@ -735,34 +854,35 @@ function chartRangeLabelText(rangeDays) {
 // Arma los días del eje X (todos, aunque no haya actividad ese día — para que la
 // línea no salte fechas) y, para cada una de las 4 personas, cuántas respuestas
 // publicó por día. `rangeDays` es un número de días hacia atrás, 'all', o un
-// rango personalizado (ver isCustomChartRange).
+// rango personalizado (ver isCustomChartRange). Lee de state.answerCounts (el
+// contador que NUNCA se recorta) en vez de state.logEntries (las últimas 1000
+// respuestas de todo el equipo) — con eso, "todo el historial" muestra de
+// verdad todo el historial, no solo el último día u dos de mucho volumen.
 function computeChartData(rangeDays) {
   const { start: startDate, end: endDate } = resolveChartWindow(rangeDays);
-  // Fin de ese día completo (23:59:59.999) — un rango personalizado puede
-  // terminar en el pasado, así que no basta con comparar contra "ahora".
-  const endOfEndDate = new Date(endDate);
-  endOfEndDate.setHours(23, 59, 59, 999);
+  const counts = state.answerCounts || {};
 
-  const relevant = state.logEntries.filter((e) => {
-    if (!CHART_PEOPLE.some((p) => p.email === e.answeredBy)) return false;
-    const d = new Date(e.date);
+  const relevantKeys = Object.keys(counts).filter((key) => {
+    const [day, email] = key.split('|');
+    if (!CHART_PEOPLE.some((p) => p.email === email)) return false;
+    const d = chartDayKeyToDate(day);
     if (startDate && d < startDate) return false;
-    if (d > endOfEndDate) return false;
+    if (d > endDate) return false;
     return true;
   });
 
-  if (!relevant.length) return { days: [], series: [] };
+  if (!relevantKeys.length) return { days: [], series: [] };
 
   let firstDate = startDate;
   if (!firstDate) {
     // "Todo": arranca en el día del primer dato real que haya para este grupo,
     // no desde el inicio de los tiempos.
-    let earliest = new Date(relevant[0].date);
-    relevant.forEach((e) => {
-      const d = new Date(e.date);
-      if (d < earliest) earliest = d;
+    let earliest = null;
+    relevantKeys.forEach((key) => {
+      const d = chartDayKeyToDate(key.split('|')[0]);
+      if (!earliest || d < earliest) earliest = d;
     });
-    firstDate = new Date(earliest.getFullYear(), earliest.getMonth(), earliest.getDate());
+    firstDate = earliest;
   }
 
   const days = [];
@@ -772,15 +892,13 @@ function computeChartData(rangeDays) {
     cursor.setDate(cursor.getDate() + 1);
   }
 
-  const countsByPersonDay = new Map();
-  relevant.forEach((e) => {
-    const key = `${e.answeredBy}|${chartDayKey(e.date)}`;
-    countsByPersonDay.set(key, (countsByPersonDay.get(key) || 0) + 1);
-  });
-
   const series = CHART_PEOPLE.map((p) => ({
     ...p,
-    values: days.map((d) => countsByPersonDay.get(`${p.email}|${d}`) || 0),
+    // Number(...) por si acaso: viene de un HGETALL y no queremos depender de si
+    // el cliente de Redis lo deserializa a número o lo deja como string — sumar
+    // strings concatena en vez de sumar, y ahí sí volveríamos a tener un contador
+    // que "no cambia" (o que cambia mal) sin que se note por qué.
+    values: days.map((d) => Number(counts[`${d}|${p.email}`]) || 0),
   }));
 
   return { days, series };
@@ -788,14 +906,16 @@ function computeChartData(rangeDays) {
 
 // Total de respuestas de cada persona dentro de una ventana [start, endExclusivo)
 // — nada más para comparar contra el período anterior en las tarjetas de resumen;
-// no toca ni reemplaza el cálculo día-por-día de computeChartData().
+// no toca ni reemplaza el cálculo día-por-día de computeChartData(). Igual que
+// ahí, lee de state.answerCounts para no perder historial viejo.
 function sumPersonsInWindow(startDate, endExclusive) {
   const totals = new Map(CHART_PEOPLE.map((p) => [p.email, 0]));
-  state.logEntries.forEach((e) => {
-    if (!totals.has(e.answeredBy)) return;
-    const d = new Date(e.date);
+  Object.entries(state.answerCounts || {}).forEach(([key, count]) => {
+    const [day, email] = key.split('|');
+    if (!totals.has(email)) return;
+    const d = chartDayKeyToDate(day);
     if (d < startDate || d >= endExclusive) return;
-    totals.set(e.answeredBy, totals.get(e.answeredBy) + 1);
+    totals.set(email, totals.get(email) + (Number(count) || 0));
   });
   return totals;
 }
@@ -1358,15 +1478,46 @@ function dayLabel(iso) {
 }
 
 function renderLog() {
-  const uniqueEmails = [...new Set(state.logEntries.map((e) => e.answeredBy).filter(Boolean))];
+  // El número junto a cada nombre viene de state.answerCounts (acumulado, nunca
+  // se recorta) y no de contar cuántas entradas de state.logEntries tiene esa
+  // persona: ese feed solo guarda las últimas 1000 respuestas de TODO el equipo,
+  // así que con el volumen actual se llena en menos de un día — contando ahí, el
+  // número de la persona más activa se queda "atorado" (cada respuesta nueva le
+  // tira una vieja de encima para hacerle lugar) aunque siga contestando. Ver
+  // ANSWER_COUNTS_KEY en el server para el caso real que destapó esto.
+  const totalsByPerson = new Map();
+  Object.entries(state.answerCounts || {}).forEach(([key, count]) => {
+    const email = key.split('|')[1];
+    totalsByPerson.set(email, (totalsByPerson.get(email) || 0) + (Number(count) || 0));
+  });
+  const grandTotal = [...totalsByPerson.values()].reduce((sum, n) => sum + n, 0);
+
+  // Unión de quien aparece en el feed reciente y quien tiene contador acumulado,
+  // para no perder de la lista de filtros a alguien activo cuyas respuestas más
+  // recientes por casualidad ya no entran en el feed recortado.
+  const uniqueEmails = [...new Set([
+    ...state.logEntries.map((e) => e.answeredBy).filter(Boolean),
+    ...totalsByPerson.keys(),
+  ])];
+
   const filterChip = (email, label, count) => `
     <button class="badge all${state.logFilterEmail === email ? ' active' : ''}" aria-selected="${state.logFilterEmail === email}" data-email="${escapeHtml(email)}">${escapeHtml(label)} (${count})</button>
   `;
-  el.logFilters.innerHTML = filterChip('', 'Todas', state.logEntries.length)
-    + uniqueEmails.map((email) => filterChip(email, shortName(email), state.logEntries.filter((e) => e.answeredBy === email).length)).join('');
+  el.logFilters.innerHTML = filterChip('', 'Todas', grandTotal)
+    + uniqueEmails.map((email) => filterChip(email, shortName(email), totalsByPerson.get(email) || 0)).join('');
 
-  const entries = state.logEntries.filter((e) => !state.logFilterEmail || e.answeredBy === state.logFilterEmail);
-  el.logEmptyState.hidden = entries.length > 0;
+  renderFullLogList();
+}
+
+// Pinta state.fullLogEntries (historial completo del filtro actual, viene de
+// /api/full-log — ver loadFullLog()) y el botón "Cargar más". Separado de
+// renderLog() porque loadFullLog() necesita repintar solo esta parte después de
+// cada página, sin recalcular los chips de arriba.
+function renderFullLogList() {
+  const entries = state.fullLogEntries;
+  el.logEmptyState.hidden = entries.length > 0 || state.fullLogLoading;
+  el.logLoadMoreBtn.hidden = !state.fullLogNextBefore;
+  el.logLoadMoreBtn.disabled = state.fullLogLoading;
 
   withFocusPreserved(el.logList, () => {
     if (!entries.length) {
@@ -1396,16 +1547,79 @@ function renderLog() {
   });
 }
 
+// Trae una página del historial completo del filtro `who` ('' => Todas) desde
+// /api/full-log. `append: true` la agrega al final (botón "Cargar más"); si no,
+// reemplaza la lista (cambio de filtro o refresco inicial).
+async function loadFullLog(who, { append = false } = {}) {
+  state.fullLogLoading = true;
+  renderFullLogList();
+  try {
+    const before = append ? state.fullLogNextBefore : undefined;
+    const params = new URLSearchParams({ who: who || '__all__' });
+    if (before) params.set('before', before);
+    const res = await fetch(`/api/full-log?${params}`);
+    if (!res.ok) throw new Error('fetch failed');
+    const data = await res.json();
+    state.fullLogEntries = append ? [...state.fullLogEntries, ...data.entries] : data.entries;
+    state.fullLogNextBefore = data.nextBefore;
+  } catch {
+    showToast('No se pudo cargar el historial completo');
+  } finally {
+    state.fullLogLoading = false;
+    renderFullLogList();
+  }
+}
+
+// Estos chips viven en la franja de acciones del header (ver .header-filters en
+// style.css), no en la barra lateral — ahí sí hay ancho de sobra para la etiqueta
+// completa ("101 pendientes"), a diferencia de los 330px del sidebar donde esto
+// vivía antes y donde ícono+número a secas era la única forma de que las 4 cupieran
+// sin recortarse.
 function statusCountsHtml(records) {
   const counts = { pendiente: 0, mediacion: 0, respondido: 0 };
   records.forEach((r) => { counts[r.status] = (counts[r.status] || 0) + 1; });
   const chip = (status, cls, label) => `
     <button class="badge ${cls}" aria-selected="${state.statusFilter === status}" data-status="${status}">${label}</button>
   `;
-  return chip('', 'all', `Todas (${records.length})`)
-    + chip('pendiente', 'pendiente', `${STATUS_ICON.pendiente} ${counts.pendiente} pendiente${counts.pendiente === 1 ? '' : 's'}`)
-    + chip('mediacion', 'mediacion', `${STATUS_ICON.mediacion} ${counts.mediacion} mediaci${counts.mediacion === 1 ? 'ón' : 'ones'}`)
-    + chip('respondido', 'respondido', `${STATUS_ICON.respondido} ${counts.respondido} respondido${counts.respondido === 1 ? '' : 's'}`);
+  const lbl = (icon, text, n) => `<span class="chip-label"><span class="chip-icon" aria-hidden="true">${icon}</span>${text}</span><span class="chip-count">${n}</span>`;
+  return chip('', 'all', lbl('☰', 'Todas', records.length))
+    + chip('pendiente', 'pendiente', lbl(STATUS_ICON.pendiente, 'Pendientes', counts.pendiente))
+    + chip('mediacion', 'mediacion', lbl(STATUS_ICON.mediacion, 'Mediación', counts.mediacion))
+    + chip('respondido', 'respondido', lbl(STATUS_ICON.respondido, 'Respondidos', counts.respondido));
+}
+
+// Filtro aparte de "categoría" (refacturas / envíos acordados) — no reemplaza al de
+// estado, se combina con él (una refactura puede estar pendiente, respondida o en
+// mediación). "Envío acordado" reutiliza shippingStatusLabel, que ya viene de la API
+// de envíos de ML (dato exacto, no una suposición); "Refactura" viene de
+// isRefacturaCandidate, calculado en el servidor (ver vendorAskedFor/
+// REFACTURA_ASK_PATTERNS en server.js) porque no hay un campo estructurado
+// equivalente para eso.
+function isEnvioAcordado(r) {
+  return r.shippingStatusLabel === 'Acordar con el vendedor';
+}
+
+// Este contador representa "trabajo pendiente" (para la automatización de Odoo,
+// entre otras cosas) — por eso exige status === 'pendiente' a propósito, no solo
+// la categoría, para no inflarse con casos ya respondidos o en mediación que ya
+// no necesitan acción por esta vía. A diferencia de esto, el FILTRO de categoría
+// en matchesCategory (render()) ya NO exige 'pendiente' — se puede combinar con
+// cualquier estado (p. ej. "Respondidos" + "Refacturas", para auditar casos ya
+// contestados que igual quedaron sin el PDF real de la factura, caso real: Edgar
+// Sanchez Navarro, 2026-09-30) — así que este número puede no coincidir con
+// cuántos resultados da un filtro combinado, a propósito.
+// Sin chip propio de "Todas las categorías" — el "Todas (N)" de statusCountsHtml ya
+// limpia los dos filtros a la vez (ver el click handler), así que un segundo botón
+// de "reset" aquí solo sería un chip más ocupando espacio sin agregar nada; para
+// quitar un filtro de categoría puntual basta con volver a clicarlo (toggle).
+function categoryCountsHtml(records) {
+  const refacturas = records.filter((r) => r.isRefacturaCandidate && r.status === 'pendiente').length;
+  const envios = records.filter((r) => isEnvioAcordado(r) && r.status === 'pendiente').length;
+  const chip = (cat, label) => `
+    <button class="badge ${cat}" aria-selected="${state.categoryFilter === cat}" data-category="${cat}">${label}</button>
+  `;
+  return chip('refactura', `<span class="chip-label"><span class="chip-icon" aria-hidden="true">🧾</span>Refacturas</span><span class="chip-count">${refacturas}</span>`)
+    + chip('envio_acordado', `<span class="chip-label"><span class="chip-icon" aria-hidden="true">📦</span>Envíos acordados</span><span class="chip-count">${envios}</span>`);
 }
 
 function timeAgo(iso) {
@@ -1465,6 +1679,35 @@ function fmtDate(iso) {
   return new Date(iso).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+// Solo hora si fue hoy, si no día+mes+hora — la fecha completa (fmtDate) queda en el
+// title del span para quien la necesite, pero el texto visible no hace falta que
+// cargue con el año siempre: .sync-status ya vive en su propia franja del header
+// (ver .header-actions en style.css), así que no compite por ancho con nada más.
+function fmtSyncShort(iso) {
+  const d = new Date(iso);
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return d.toLocaleString('es-MX', sameDay
+    ? { timeStyle: 'short' }
+    : { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+
+// Centraliza el texto de "última sincronización" + el aviso de error, que antes vivían
+// concatenados en un solo textContent largo. El aviso queda en su propio span
+// (.sync-warning) para que sea visible de un vistazo, no solo al pasar el mouse por
+// el title.
+function setSyncInfo(syncedAt, warningText) {
+  if (syncedAt) {
+    el.syncInfo.textContent = `🕒 Última sincronización: ${fmtSyncShort(syncedAt)}`;
+    el.syncInfo.title = fmtDate(syncedAt);
+  } else {
+    el.syncInfo.textContent = 'Aún no se ha sincronizado';
+    el.syncInfo.title = '';
+  }
+  el.syncWarning.hidden = !warningText;
+  el.syncWarning.textContent = warningText ? `⚠ ${warningText}` : '';
+  el.syncWarning.title = warningText || '';
+}
+
 // Solo fecha (sin hora) — para la fecha de venta no hace falta la precisión de
 // minutos que sí importa en el hilo de mensajes.
 function fmtSaleDate(iso) {
@@ -1487,6 +1730,54 @@ function saleInfoHtml(r) {
   }
   return bits.join(' ');
 }
+
+// Solo la hora (12:34 p.m.) — para las burbujas del hilo, donde el día ya lo da el
+// separador de fecha.
+function fmtClock(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
+}
+
+// Ficha del pedido arriba del hilo: producto (con liga a la publicación), número de
+// pedido con botón de copiar, fecha de venta, estatus de envío / FULL y liga a la
+// venta en Mercado Libre. Todo sale de campos que ya trae cada registro.
+function orderCardHtml(r) {
+  const saleDate = fmtSaleDate(r.saleDate);
+  const shipping = [
+    r.shippingStatusLabel ? `<span class="badge shipping-badge">${escapeHtml(r.shippingStatusLabel)}</span>` : '',
+    r.isFull ? '<span class="badge full-badge" title="Fulfillment: Mercado Libre gestiona el envío">FULL</span>' : '',
+  ].join(' ').trim();
+  const field = (label, value) => `
+    <div class="order-field">
+      <span class="order-field-label">${label}</span>
+      <span class="order-field-value">${value}</span>
+    </div>`;
+  return `
+    <div class="order-product">
+      <span class="order-product-icon" aria-hidden="true">📦</span>
+      <div class="order-product-title">${itemTitlesHtml(r)}</div>
+    </div>
+    <div class="order-fields">
+      ${field('Pedido', `${escapeHtml(r.orderId || '—')}${r.orderId ? ` <button type="button" class="order-copy" data-copy="${escapeHtml(r.orderId)}" aria-label="Copiar número de pedido" title="Copiar número de pedido">⧉</button>` : ''}`)}
+      ${saleDate ? field('Vendido', escapeHtml(saleDate)) : ''}
+      ${shipping ? field('Envío', shipping) : ''}
+      ${r.isRefacturaCandidate ? field('Factura', '<span class="badge refactura">🧾 Refactura</span>') : ''}
+      ${r.orderUrl ? `<a class="order-ml-link" href="${escapeHtml(r.orderUrl)}" target="_blank" rel="noopener">Ver venta en ML ↗</a>` : ''}
+    </div>
+  `;
+}
+
+el.chatOrderCard.addEventListener('click', async (e) => {
+  const btn = e.target.closest('.order-copy');
+  if (!btn) return;
+  try {
+    await navigator.clipboard.writeText(btn.dataset.copy);
+    btn.textContent = '✓';
+    setTimeout(() => { btn.textContent = '⧉'; }, 1200);
+  } catch {
+    showToast('No se pudo copiar el número de pedido');
+  }
+});
 
 function fmtTime(iso) {
   if (!iso) return '';
@@ -1523,15 +1814,28 @@ function render() {
     const matchesQ = !q
       || r.buyerName.toLowerCase().includes(q)
       || r.itemTitles.join(' ').toLowerCase().includes(q)
-      || (r.lastQuestion?.text || '').toLowerCase().includes(q);
+      || (r.lastQuestion?.text || '').toLowerCase().includes(q)
+      || String(r.orderId || '').toLowerCase().includes(q);
     const matchesStatus = !state.statusFilter || r.status === state.statusFilter;
+    // A pedido de Alan (2026-09-30, caso real: Edgar Sanchez Navarro — factura
+    // pendiente de mandar de verdad aunque el chat ya esté "Respondido") — antes
+    // esto exigía status === 'pendiente' además de la categoría, así que combinar
+    // "Respondidos"/"Mediaciones" con "Refacturas"/"Acordados" nunca mostraba
+    // nada. Ya no se exige aquí: el filtro de categoría ahora se combina con
+    // CUALQUIER estado que esté activo (matchesStatus ya se encarga de ese
+    // filtro por separado). El contador de arriba (categoryCountsHtml) sigue
+    // contando solo lo "pendiente" a propósito — ese número representa trabajo
+    // pendiente de verdad (para la automatización de Odoo, entre otras cosas),
+    // no cuántos resultados va a dar este filtro combinado.
+    const matchesCategory = !state.categoryFilter
+      || (state.categoryFilter === 'refactura' ? r.isRefacturaCandidate : isEnvioAcordado(r));
     const matchesFlag = !state.showFlaggedOnly || state.flags.has(r.packId);
     // "No leídos"/"Leídos" es el concepto de Mercado Libre (¿hay mensajes sin abrir
     // en ML?), no el estado pendiente/mediación/respondido de esta app — por eso se
     // combina con el filtro de estado en vez de reemplazarlo (ver READ_FILTER_CYCLE).
     const matchesRead = !state.readFilter
       || (state.readFilter === 'unread' ? r.unreadCount > 0 : !(r.unreadCount > 0));
-    return matchesQ && matchesStatus && matchesFlag && matchesRead;
+    return matchesQ && matchesStatus && matchesCategory && matchesFlag && matchesRead;
   });
   // sort() es estable: dentro de cada grupo de prioridad se conserva el orden por
   // fecha que ya trae el arreglo (el servidor lo entrega del más reciente al más viejo)
@@ -1549,12 +1853,23 @@ function render() {
 
   state.filteredIds = filtered.map((r) => r.packId);
 
+  // Estado y categoría son dos contenedores separados (ver el click handler más abajo)
+  // que ahora viven lado a lado en la franja de acciones del header, no apilados en
+  // la barra lateral — ver .header-filters en style.css.
   el.statusCounts.innerHTML = statusCountsHtml(state.records);
+  el.categoryCounts.innerHTML = categoryCountsHtml(state.records);
   const flaggedTotal = state.records.filter((r) => state.flags.has(r.packId)).length;
   el.flagFilterBtn.textContent = `⭐ Marcados (${flaggedTotal})`;
   el.flagFilterBtn.setAttribute('aria-pressed', String(state.showFlaggedOnly));
   el.readFilterBtn.textContent = READ_FILTER_LABELS[state.readFilter];
   el.readFilterBtn.setAttribute('aria-pressed', String(Boolean(state.readFilter)));
+  // El botón "⋯" se resalta cuando algo dentro del menú que abre dejó de estar en su
+  // valor por default — para no esconder del todo que hay un filtro secundario
+  // prendido solo porque ese menú está cerrado (ver .filters-menu en style.css).
+  el.filtersMenuBtn.classList.toggle(
+    'has-active-filter',
+    state.showFlaggedOnly || Boolean(state.readFilter) || state.sortMode === 'urgencia',
+  );
   el.empty.hidden = filtered.length > 0;
 
   withFocusPreserved(el.conversationList, () => {
@@ -1844,6 +2159,79 @@ function bankPickerHtml(r) {
   `;
 }
 
+// Guarda el texto del textarea de edición de la tarjeta donde vive `btn`.
+// Devuelve true si se guardó.
+async function saveDraftEdit(btn) {
+  const card = btn.closest('.draft-card');
+  const textarea = card.querySelector('.draft-edit-textarea');
+  const text = textarea.value.trim();
+  if (!text) {
+    showToast('El borrador no puede quedar vacío.');
+    return false;
+  }
+  const originalLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Guardando...';
+  try {
+    const res = await fetch(`/api/messages/${btn.dataset.pack}/draft`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Error desconocido');
+    state.editingPackId = null;
+    state.editingDraftText = null;
+    showToast('Borrador guardado', 'success');
+    await loadMessages();
+    return true;
+  } catch (err) {
+    showToast(`Error al guardar: ${err.message}`);
+    btn.disabled = false;
+    btn.textContent = originalLabel;
+    return false;
+  }
+}
+
+// Publica en Mercado Libre el borrador guardado de `packId` (con confirmación).
+async function publishDraft(packId, buyer, btn) {
+  const pending = state.pendingAttachments[packId];
+  if (pending?.uploading) {
+    showToast('Espera a que termine de subirse el PDF antes de publicar.');
+    return;
+  }
+  if (pending?.error) {
+    showToast('El PDF no se subió correctamente — quítalo o reinténtalo antes de publicar.');
+    return;
+  }
+  const confirmed = await showConfirm(
+    `¿Enviar esta respuesta a ${buyer} en Mercado Libre?\n\nEsta acción es real e irreversible.`,
+  );
+  if (!confirmed) return;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Publicando...';
+  }
+  try {
+    const res = await fetch(`/api/messages/${packId}/publish`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ attachments: pending ? [{ filename: pending.filename, mimeType: pending.mimeType }] : [] }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Error desconocido');
+    delete state.pendingAttachments[packId];
+    showToast('Respuesta publicada correctamente', 'success');
+    await loadMessages();
+  } catch (err) {
+    showToast(`Error al publicar: ${err.message}`);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Publicar';
+    }
+  }
+}
+
 async function handleDraftAction(e) {
   const copyBtn = e.target.closest('.copyBtn');
   if (copyBtn) {
@@ -1859,6 +2247,11 @@ async function handleDraftAction(e) {
     state.editingPackId = editBtn.dataset.pack;
     state.editingDraftText = r?.draftAnswer?.text ?? '';
     renderChatPanel();
+    const textarea = el.chatDraftPanel.querySelector('.draft-edit-textarea');
+    if (textarea) {
+      textarea.focus();
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    }
     return;
   }
 
@@ -1909,74 +2302,13 @@ async function handleDraftAction(e) {
 
   const saveEditBtn = e.target.closest('.saveEditBtn');
   if (saveEditBtn) {
-    const card = saveEditBtn.closest('.draft-card');
-    const textarea = card.querySelector('.draft-edit-textarea');
-    const text = textarea.value.trim();
-    if (!text) {
-      showToast('El borrador no puede quedar vacío.');
-      return;
-    }
-    saveEditBtn.disabled = true;
-    saveEditBtn.textContent = 'Guardando...';
-    try {
-      const res = await fetch(`/api/messages/${saveEditBtn.dataset.pack}/draft`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ text }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Error desconocido');
-      state.editingPackId = null;
-      state.editingDraftText = null;
-      showToast('Borrador guardado', 'success');
-      await loadMessages();
-    } catch (err) {
-      showToast(`Error al guardar: ${err.message}`);
-      saveEditBtn.disabled = false;
-      saveEditBtn.textContent = 'Guardar cambios';
-    }
+    await saveDraftEdit(saveEditBtn);
     return;
   }
 
   const publishBtn = e.target.closest('.publishBtn');
   if (publishBtn) {
-    const packId = publishBtn.dataset.pack;
-    const pending = state.pendingAttachments[packId];
-    if (pending?.uploading) {
-      showToast('Espera a que termine de subirse el PDF antes de publicar.');
-      return;
-    }
-    if (pending?.error) {
-      showToast('El PDF no se subió correctamente — quítalo o reinténtalo antes de publicar.');
-      return;
-    }
-    const confirmed = await showConfirm(
-      `¿Enviar esta respuesta a ${publishBtn.dataset.buyer} en Mercado Libre?\n\nEsta acción es real e irreversible.`,
-    );
-    if (!confirmed) return;
-    publishBtn.disabled = true;
-    publishBtn.textContent = 'Publicando...';
-    try {
-      const res = await fetch(`/api/messages/${packId}/publish`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ attachments: pending ? [{ filename: pending.filename, mimeType: pending.mimeType }] : [] }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Error desconocido');
-      delete state.pendingAttachments[packId];
-      showToast('Respuesta publicada correctamente', 'success');
-      await loadMessages();
-    } catch (err) {
-      showToast(`Error al publicar: ${err.message}`);
-      publishBtn.disabled = false;
-      publishBtn.textContent = 'Publicar';
-      // Un 403 de Mercado Libre (conversación bloqueada por mediación, etc.) ya deja
-      // el pack actualizado en el servidor — se recarga para que se vea el estado
-      // real de una vez, en vez de que la tarjeta se quede mostrando el borrador
-      // viejo hasta el siguiente sondeo automático.
-      await loadMessages();
-    }
+    await publishDraft(publishBtn.dataset.pack, publishBtn.dataset.buyer, publishBtn);
     return;
   }
 
@@ -2167,8 +2499,10 @@ function renderChatPanel() {
 
   el.chatAvatar.innerHTML = avatarHtml(r.buyerName);
   el.chatTitle.textContent = r.buyerName;
-  const chatSaleInfo = saleInfoHtml(r);
-  el.chatItem.innerHTML = `Pedido ${escapeHtml(r.orderId || '—')} · ${itemTitlesHtml(r)}${chatSaleInfo ? ` · ${chatSaleInfo}` : ''}`;
+  // Todo el detalle del pedido vive en la ficha (orderCardHtml), una sola vez — el
+  // encabezado queda solo con nombre, estrella y tiempo de espera.
+  el.chatItem.hidden = true;
+  el.chatOrderCard.innerHTML = orderCardHtml(r);
 
   const isFlagged = state.flags.has(r.packId);
   el.chatFlagBtn.textContent = isFlagged ? '★' : '☆';
@@ -2193,7 +2527,15 @@ function renderChatPanel() {
   }
 
   const ATTACHMENT_PLACEHOLDER_TEXTS = ['[imagen adjunta]', '[PDF adjunto]', '[imagen y PDF adjuntos]'];
-  const messagesHtml = r.messages.map((m) => {
+  // Mensajes del cliente que llegaron DESPUÉS de la última respuesta del vendedor:
+  // son los que falta contestar. Solo se marcan mientras la conversación sigue
+  // pendiente (en una ya respondida no hay nada "nuevo" que atender).
+  let lastSellerIndex = -1;
+  r.messages.forEach((m, i) => { if (m.sender === 'vendedor') lastSellerIndex = i; });
+  const markNew = r.status === 'pendiente';
+  let prevDay = null;
+  let newDividerShown = false;
+  const messagesHtml = r.messages.map((m, i) => {
     const hasRealText = m.text && !ATTACHMENT_PLACEHOLDER_TEXTS.includes(m.text);
     const attachmentsHtml = (m.attachments || []).map((a) => {
       const src = `/api/attachments/${encodeURIComponent(a.filename)}?siteId=${encodeURIComponent(a.siteId || '')}`;
@@ -2203,9 +2545,22 @@ function renderChatPanel() {
       }
       return `<a class="msg-image-link" href="${src}" target="_blank" rel="noopener"><img class="msg-image" src="${src}" alt="Imagen adjunta del cliente" loading="lazy" /></a>`;
     }).join('');
+    // Separador de día (Hoy / Ayer / 8 de diciembre de 2026) cuando cambia la fecha,
+    // para que cada burbuja solo cargue la hora.
+    const day = m.date ? new Date(m.date).toDateString() : null;
+    const dayHtml = day && day !== prevDay
+      ? `<div class="thread-divider thread-day"><span>${escapeHtml(dayLabel(m.date))}</span></div>`
+      : '';
+    prevDay = day || prevDay;
+    const isNew = markNew && m.sender === 'cliente' && i > lastSellerIndex;
+    const newHtml = isNew && !newDividerShown
+      ? '<div class="thread-divider thread-new"><span>Sin responder</span></div>'
+      : '';
+    if (isNew) newDividerShown = true;
     return `
-      <div class="msg ${m.sender}">
-        <div class="meta">${m.sender === 'cliente' ? 'Cliente' : 'Vendedor'} · ${fmtDate(m.date)}</div>
+      ${dayHtml}${newHtml}
+      <div class="msg ${m.sender}${isNew ? ' msg-new' : ''}">
+        <div class="meta"><span class="meta-who">${m.sender === 'cliente' ? 'Cliente' : 'Vendedor'}</span><time datetime="${escapeHtml(m.date || '')}" title="${escapeHtml(fmtDate(m.date))}">${fmtClock(m.date)}</time></div>
         ${hasRealText ? `<div>${escapeHtml(m.text)}</div>` : ''}
         ${attachmentsHtml}
       </div>
@@ -2255,12 +2610,10 @@ async function loadMessages() {
   }
 
   state.records = data.records;
-  el.syncInfo.textContent = data.syncedAt
-    ? `Última sincronización: ${fmtDate(data.syncedAt)}`
-    : 'Aún no se ha sincronizado';
-  if (data.lastSyncError) {
-    el.syncInfo.textContent += ` (⚠ falló la última sincronización automática: ${data.lastSyncError})`;
-  }
+  setSyncInfo(
+    data.syncedAt,
+    data.lastSyncError ? `Falló la última sincronización automática: ${data.lastSyncError}` : '',
+  );
   render();
 }
 
@@ -2273,7 +2626,10 @@ async function sync() {
     if (!res.ok) throw new Error(data.error || 'Error desconocido');
     await loadMessages();
     if (data.errors) {
-      el.syncInfo.textContent += ` (⚠ ${data.errors} paquetes con error)`;
+      const extra = `${data.errors} paquete${data.errors === 1 ? '' : 's'} con error`;
+      el.syncWarning.textContent = el.syncWarning.hidden ? `⚠ ${extra}` : `${el.syncWarning.textContent} · ${extra}`;
+      el.syncWarning.hidden = false;
+      el.syncWarning.title = el.syncWarning.textContent;
     }
   } catch (err) {
     showToast(`Error al sincronizar: ${err.message}`);
@@ -2299,8 +2655,43 @@ async function autoSync() {
   }
 }
 
+// Regenera el borrador de TODAS las conversaciones pendientes con el prompt más
+// reciente del agente de IA — para cuando se mejora el prompt (ej. la base de
+// conocimiento técnico o el razonamiento de Flash) y los pendientes ya generados
+// se quedaron con el texto de la versión anterior (el sync normal los deja como
+// "frescos" y nunca los toca de nuevo). Corre en segundo plano en el servidor: el
+// botón se libera de inmediato y los borradores se van actualizando solos en los
+// próximos minutos conforme avanza el sync automático.
+async function regeneratePendingDrafts() {
+  const pendingCount = state.records.filter((r) => r.status === 'pendiente').length;
+  if (!pendingCount) {
+    showToast('No hay borradores pendientes que regenerar', 'success');
+    return;
+  }
+  const confirmed = confirm(
+    `Esto vuelve a generar el borrador de las ${pendingCount} conversaciones pendientes con el ` +
+    'prompt más reciente del agente de IA. Puede tardar varios minutos en terminar. ¿Continuar?',
+  );
+  if (!confirmed) return;
+
+  el.regenPendingBtn.disabled = true;
+  el.regenPendingBtn.textContent = 'Regenerando...';
+  try {
+    const res = await fetch('/api/admin/regenerate-pending-drafts', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Error desconocido');
+    showToast(`Regenerando ${pendingCount} borradores pendientes en segundo plano — se van actualizando solos.`, 'success');
+  } catch (err) {
+    showToast(`Error al regenerar pendientes: ${err.message}`);
+  } finally {
+    el.regenPendingBtn.disabled = false;
+    el.regenPendingBtn.textContent = '🔄 Regenerar pendientes';
+  }
+}
+
 el.search.addEventListener('input', render);
 el.syncBtn.addEventListener('click', sync);
+el.regenPendingBtn.addEventListener('click', regeneratePendingDrafts);
 
 // Filas clicables que son <div role="button"> (no <button>/<a> nativos): el navegador
 // no les da activación por teclado gratis, así que Enter/Espacio se manejan a mano
@@ -2316,12 +2707,32 @@ function activateRowOnEnterOrSpace(rowSelector) {
 }
 el.conversationList.addEventListener('keydown', activateRowOnEnterOrSpace('.conversation-item'));
 
-el.statusCounts.addEventListener('click', (e) => {
+// Mismo manejador para las dos filas de chips (estado / categoría, ver render()) —
+// un botón trae `data-status` o `data-category` según a cuál fila pertenezca, nunca
+// los dos.
+function onCountChipClick(e) {
   const btn = e.target.closest('.badge');
   if (!btn) return;
-  state.statusFilter = btn.dataset.status;
+  if (btn.dataset.category !== undefined) {
+    // Clic sobre el filtro ya activo = quitarlo (toggle), en vez de necesitar un
+    // chip de "todas las categorías" aparte solo para eso.
+    const activating = state.categoryFilter !== btn.dataset.category && btn.dataset.category;
+    state.categoryFilter = activating ? btn.dataset.category : '';
+    // Estas categorías ya fuerzan "pendiente" en el filtrado (matchesCategory), así
+    // que si el filtro de estado quedara en "Respondido" o "Mediación" se vería una
+    // lista vacía sin explicación — se alinea el chip de estado para que no confunda.
+    if (activating) state.statusFilter = 'pendiente';
+  } else {
+    state.statusFilter = btn.dataset.status;
+    // "Todas" (data-status="") limpia también cualquier filtro de categoría activo —
+    // sin esto, quedaría "atorado" en Refacturas/Envíos sin un botón visible para
+    // salir de ahí salvo volver a clicar ese mismo chip.
+    if (!btn.dataset.status) state.categoryFilter = '';
+  }
   render();
-});
+}
+el.statusCounts.addEventListener('click', onCountChipClick);
+el.categoryCounts.addEventListener('click', onCountChipClick);
 
 el.tabMessages.addEventListener('click', () => switchView('messages'));
 el.tabLog.addEventListener('click', () => switchView('log'));
@@ -2336,8 +2747,10 @@ el.viewSwitch?.addEventListener('keydown', (e) => {
   const currentIndex = tabs.indexOf(document.activeElement);
   if (currentIndex === -1) return;
   let nextIndex = null;
-  if (e.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
-  else if (e.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+  // Barra lateral (vertical) en pantallas anchas, horizontal en angostas: se aceptan
+  // ambas parejas de flechas.
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIndex = (currentIndex + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
   else if (e.key === 'Home') nextIndex = 0;
   else if (e.key === 'End') nextIndex = tabs.length - 1;
   if (nextIndex === null) return;
@@ -2351,6 +2764,7 @@ el.logFilters.addEventListener('click', (e) => {
   if (!btn) return;
   state.logFilterEmail = btn.dataset.email || '';
   renderLog();
+  loadFullLog(state.logFilterEmail);
 });
 
 function jumpToConversation(packId) {
@@ -2364,6 +2778,8 @@ el.logList.addEventListener('click', (e) => {
 });
 el.logList.addEventListener('keydown', activateRowOnEnterOrSpace('.log-entry'));
 
+el.logLoadMoreBtn.addEventListener('click', () => loadFullLog(state.logFilterEmail, { append: true }));
+
 el.liveNowList.addEventListener('click', (e) => {
   const row = e.target.closest('.live-now-row');
   if (row) jumpToConversation(row.dataset.pack);
@@ -2372,12 +2788,7 @@ el.liveNowList.addEventListener('keydown', activateRowOnEnterOrSpace('.live-now-
 
 window.addEventListener('beforeunload', stopPresenceHeartbeat);
 
-// Antes eran 20s: cada persona con la pestaña abierta jala el catálogo COMPLETO de
-// conversaciones (con su historial) del servidor. Con varias personas todo el día,
-// eso fue lo que agotó el límite gratuito de ancho de banda de Vercel y pausó el
-// sitio. 45s sigue siendo "casi al instante" para este uso, pero corta las peticiones
-// (y el gasto de banda) más de la mitad.
-const AUTO_REFRESH_MS = 45000;
+const AUTO_REFRESH_MS = 20000;
 const PRESENCE_POLL_MS = 8000;
 const AUTO_SYNC_MS = 120000;
 setInterval(loadMessages, AUTO_REFRESH_MS);
