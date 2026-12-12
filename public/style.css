@@ -2010,3 +2010,62 @@ header .status-counts .badge.all[aria-selected="true"] { background: var(--surfa
 header .chip-divider { height: 22px; }
 /* El glifo ⌨ se dibuja muy chico en la mayoría de las fuentes del sistema. */
 header #shortcutsBtn { font-size: 1.2rem; }
+
+/* ============ Borrador dentro del chat ============
+   El borrador ya no vive en un panel aparte (a la derecha o abajo): es la última
+   burbuja del hilo, del lado del vendedor, con borde punteado y la etiqueta "Tu
+   respuesta · sin enviar", y con sus botones (Publicar, Editar...) justo debajo
+   del texto. Hilo + borrador comparten un solo scroll (.chat-body), así la
+   conversación usa todo el ancho y se lee de corrido hasta la respuesta. Mismo
+   HTML/handlers de siempre (draftCardHtml / handleDraftAction). */
+.chat-body {
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--bg);
+}
+.chat-thread {
+  flex: none;
+  overflow: visible;
+  min-height: auto;
+  padding-bottom: 0.65rem;
+}
+.chat-draft-panel {
+  display: flex;
+  justify-content: flex-end;
+  flex-shrink: 0;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+  padding: 0 1.25rem 1.25rem;
+  background: transparent;
+  border: none;
+}
+.chat-draft-panel .draft-card {
+  width: min(85%, 640px);
+  margin: 0;
+  padding: 0.7rem 0.85rem 0.75rem;
+  background: color-mix(in srgb, var(--answered-bg) 55%, var(--surface));
+  border: 1.5px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+  border-radius: var(--radius-md);
+  border-bottom-right-radius: 4px;
+  box-shadow: var(--shadow-sm);
+}
+.chat-draft-panel .draft-card-header { display: none; }
+.chat-draft-panel .draft-suggestion {
+  padding: 0;
+  background: none;
+  border: none;
+}
+.chat-draft-panel .draft-suggestion-head { margin-bottom: 0.3rem; }
+.chat-draft-panel .draft-label { font-size: 0.72rem; letter-spacing: 0.02em; text-transform: none; }
+.chat-draft-panel .draft-text { line-height: 1.45; }
+.chat-draft-panel .draft-actions {
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.chat-draft-panel .draft-actions-secondary { gap: 0.35rem; }
+.chat-draft-panel .draft-actions button { padding: 0.32rem 0.65rem; font-size: 0.8rem; min-height: 30px; }
+.chat-draft-panel .draft-actions .btn-primary { padding: 0.4rem 1rem; font-size: 0.88rem; }
+.chat-draft-panel .draft-edit-textarea { background: var(--surface); }

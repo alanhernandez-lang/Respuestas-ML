@@ -78,6 +78,7 @@ const el = {
   chatTitle: document.getElementById('chatTitle'),
   chatItem: document.getElementById('chatItem'),
   chatThread: document.getElementById('chatThread'),
+  chatBody: document.getElementById('chatBody'),
   chatDraftPanel: document.getElementById('chatDraftPanel'),
   chatAnsweredBy: document.getElementById('chatAnsweredBy'),
   chatViewingBadge: document.getElementById('chatViewingBadge'),
@@ -2031,7 +2032,7 @@ function draftCardHtml(r) {
 
       <div class="draft-suggestion">
         <div class="draft-suggestion-head">
-          <span class="draft-label">✨ Respuesta sugerida</span>
+          <span class="draft-label">✨ Tu respuesta · sin enviar</span>
           ${r.draftAnswer.edited ? '<span class="edited-pill">editado a mano</span>' : ''}
         </div>
         ${isEditing
@@ -2395,9 +2396,14 @@ function renderPastMediation(record) {
 }
 
 function selectConversation(packId) {
+  const changed = state.selectedPackId !== packId;
   state.selectedPackId = packId;
   startPresenceHeartbeat(packId);
   render();
+  // El borrador vive al final del hilo (como el último mensaje, aún sin enviar):
+  // al abrir otra conversación se baja directo ahí, a lo último que escribió el
+  // cliente y a la respuesta. Los refrescos automáticos no mueven el scroll.
+  if (changed) el.chatBody.scrollTop = el.chatBody.scrollHeight;
 }
 
 function renderChatPanel() {
