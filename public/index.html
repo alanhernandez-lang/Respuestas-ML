@@ -4,63 +4,56 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Mensajes Mercado Libre - Agrobolder</title>
-  <meta name="color-scheme" content="light dark" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css" />
   <script src="theme-init.js"></script>
 </head>
 <body>
   <a href="#mainContent" class="skip-link">Saltar al contenido</a>
 
-  <!-- Barra lateral de navegación (antes eran dos franjas horizontales arriba): libera
-       toda la altura de la pantalla para el hilo y el borrador, y deja los filtros de
-       estado siempre visibles con su contador. Mismos IDs de siempre (app.js no cambia
-       cómo los encuentra). -->
-  <aside class="app-rail" aria-label="Navegación principal">
-    <div class="brand">
-      <span class="brand-mark">AB</span>
-      <h1><span class="brand-title">Post-venta</span><span class="brand-sub">Agrobolder · Mercado Libre</span></h1>
-    </div>
-
-    <nav class="view-switch" id="viewSwitch" aria-label="Vista" role="tablist" aria-orientation="vertical">
-      <button class="view-tab" id="tabMessages" type="button" role="tab" aria-selected="true" tabindex="0" aria-controls="viewMessages"><span class="view-tab-icon" aria-hidden="true">💬</span>Mensajes</button>
-      <button class="view-tab" id="tabLog" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="viewLog"><span class="view-tab-icon" aria-hidden="true">📋</span>Bitácora</button>
-      <button class="view-tab" id="tabBank" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="viewBank"><span class="view-tab-icon" aria-hidden="true">📚</span>Banco de respuestas</button>
-    </nav>
-
-    <div class="rail-filters">
-      <p class="rail-label" id="statusCountsLabel">Estado</p>
-      <div id="statusCounts" class="status-counts" role="group" aria-labelledby="statusCountsLabel"></div>
-      <p class="rail-label" id="categoryCountsLabel">Categoría</p>
-      <div id="categoryCounts" class="status-counts category-counts" role="group" aria-labelledby="categoryCountsLabel"></div>
-    </div>
-
-    <div class="rail-sync">
-      <button id="syncBtn" type="button">🔄 Sincronizar</button>
-      <div class="sync-status">
-        <span id="syncInfo" class="sync-info" role="status" aria-live="polite"></span>
-        <span id="syncWarning" class="sync-warning" role="status" hidden></span>
+  <header>
+    <div class="header-top">
+      <div class="brand">
+        <span class="brand-mark">AB</span>
+        <h1>Mensajes post-venta <span class="brand-sep">·</span> Agrobolder</h1>
       </div>
-      <button id="regenPendingBtn" type="button" class="btn-ghost" title="Vuelve a generar el borrador de TODAS las conversaciones pendientes con el prompt más reciente del agente de IA">✨ Regenerar pendientes</button>
-    </div>
-
-    <div class="rail-footer">
-      <div class="account-menu-wrap">
-        <button id="accountMenuBtn" class="account-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Cuenta">
-          <span id="userAvatar" class="avatar" aria-hidden="true"></span>
-        </button>
-        <div id="accountMenu" class="popover account-menu" role="menu" hidden>
-          <p id="userEmail" class="account-menu-email"></p>
-          <a href="/api/auth/logout" class="logout-link account-menu-logout">Cerrar sesión</a>
+      <nav class="view-switch" aria-label="Vista" role="tablist">
+        <button class="view-tab" id="tabMessages" type="button" role="tab" aria-selected="true" tabindex="0" aria-controls="viewMessages">💬 Mensajes</button>
+        <button class="view-tab" id="tabLog" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="viewLog">📋 Bitácora</button>
+        <button class="view-tab" id="tabBank" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="viewBank">📚 Banco de respuestas</button>
+      </nav>
+      <div class="header-top-actions">
+        <button id="shortcutsBtn" class="icon-btn" type="button" aria-label="Ver atajos de teclado" title="Atajos de teclado (?)">⌨</button>
+        <button id="themeToggle" class="icon-btn" type="button" aria-label="Cambiar a tema oscuro" title="Cambiar tema claro/oscuro">🌙</button>
+        <div class="account-menu-wrap">
+          <button id="accountMenuBtn" class="account-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Cuenta">
+            <span id="userAvatar" class="avatar" aria-hidden="true"></span>
+          </button>
+          <div id="accountMenu" class="popover account-menu" role="menu" hidden>
+            <p id="userEmail" class="account-menu-email"></p>
+            <a href="/api/auth/logout" class="logout-link account-menu-logout">Cerrar sesión</a>
+          </div>
         </div>
       </div>
-      <button id="shortcutsBtn" class="icon-btn" type="button" aria-label="Ver atajos de teclado" title="Atajos de teclado (?)">⌨</button>
-      <button id="themeToggle" class="icon-btn" type="button" aria-label="Cambiar a tema oscuro" title="Cambiar tema claro/oscuro">🌙</button>
     </div>
-  </aside>
+    <div class="header-actions">
+      <div class="header-actions-inner">
+        <div class="sync-group">
+          <button id="syncBtn" type="button">🔄 Sincronizar</button>
+          <div class="sync-status">
+            <span id="syncInfo" class="sync-info" role="status" aria-live="polite"></span>
+            <span id="syncWarning" class="sync-warning" role="status" hidden></span>
+          </div>
+        </div>
+        <div class="header-filters">
+          <div id="statusCounts" class="status-counts" role="group" aria-label="Filtrar por estado"></div>
+          <span class="chip-divider" aria-hidden="true"></span>
+          <div id="categoryCounts" class="status-counts category-counts" role="group" aria-label="Filtrar por categoría"></div>
+        </div>
+        <button id="regenPendingBtn" type="button" class="btn-secondary" title="Vuelve a generar el borrador de TODAS las conversaciones pendientes con el prompt más reciente del agente de IA">✨ Regenerar pendientes</button>
+      </div>
+    </div>
+  </header>
 
   <main id="mainContent" tabindex="-1">
     <div id="viewMessages" class="chat-layout" role="tabpanel" aria-labelledby="tabMessages">
@@ -104,9 +97,6 @@
               <p id="chatViewingBadge" class="viewing-badge chat-viewing-badge" hidden></p>
             </div>
           </div>
-          <!-- Ficha del pedido (ver orderCardHtml en app.js): producto, pedido, venta y
-               envío siempre visibles arriba del hilo, sin abrir Mercado Libre. -->
-          <div id="chatOrderCard" class="order-card"></div>
           <div class="chat-body">
             <div id="chatThread" class="thread chat-thread"></div>
             <div id="chatDraftPanel" class="chat-draft-panel" hidden></div>

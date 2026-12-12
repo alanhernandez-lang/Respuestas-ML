@@ -77,7 +77,6 @@ const el = {
   chatAvatar: document.getElementById('chatAvatar'),
   chatTitle: document.getElementById('chatTitle'),
   chatItem: document.getElementById('chatItem'),
-  chatOrderCard: document.getElementById('chatOrderCard'),
   chatThread: document.getElementById('chatThread'),
   chatDraftPanel: document.getElementById('chatDraftPanel'),
   chatAnsweredBy: document.getElementById('chatAnsweredBy'),
@@ -230,7 +229,7 @@ function toggleTheme() {
     || (!document.documentElement.getAttribute('data-theme') && prefersDark);
   const next = currentlyDark ? 'light' : 'dark';
   localStorage.setItem('theme', next);
-  withViewTransition(() => applyTheme(next));
+  applyTheme(next);
 }
 
 el.themeToggle.addEventListener('click', toggleTheme);
@@ -616,39 +615,10 @@ function renderLiveNow() {
   });
 }
 
-// Envuelve un cambio de DOM en una View Transition cuando el navegador la soporta
-// (la animación en sí vive en style.css, sección "Movimiento"). Sin soporte, o con
-// prefers-reduced-motion, el cambio se aplica directo, igual que antes.
-// Devuelve una promesa que se cumple cuando el DOM YA cambió (con transición, el
-// callback corre de forma asíncrona) — para quien necesite enfocar algo de la vista
-// nueva justo después.
-function withViewTransition(update) {
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!document.startViewTransition || reduce) {
-    update();
-    return Promise.resolve();
-  }
-  return document.startViewTransition(update).updateCallbackDone.catch(() => {});
-}
-
 function switchView(view) {
   const isMessages = view === 'messages';
   const isLog = view === 'log';
   const isBank = view === 'bank';
-  const updated = withViewTransition(() => applyViewVisibility(isMessages, isLog, isBank));
-  if (isLog) {
-    stopPresenceHeartbeat();
-    refreshLog();
-  } else if (isBank) {
-    stopPresenceHeartbeat();
-    refreshBank();
-  } else if (state.selectedPackId) {
-    startPresenceHeartbeat(state.selectedPackId);
-  }
-  return updated;
-}
-
-function applyViewVisibility(isMessages, isLog, isBank) {
   el.viewMessages.hidden = !isMessages;
   el.viewLog.hidden = !isLog;
   el.viewBank.hidden = !isBank;
@@ -662,6 +632,15 @@ function applyViewVisibility(isMessages, isLog, isBank) {
   el.tabMessages.setAttribute('tabindex', isMessages ? '0' : '-1');
   el.tabLog.setAttribute('tabindex', isLog ? '0' : '-1');
   el.tabBank.setAttribute('tabindex', isBank ? '0' : '-1');
+  if (isLog) {
+    stopPresenceHeartbeat();
+    refreshLog();
+  } else if (isBank) {
+    stopPresenceHeartbeat();
+    refreshBank();
+  } else if (state.selectedPackId) {
+    startPresenceHeartbeat(state.selectedPackId);
+  }
 }
 
 async function refreshBank() {
@@ -734,9 +713,8 @@ el.bankList.addEventListener('click', async (e) => {
     state.editingDraftText = useInChatBtn.dataset.text;
     state.bankPickerOpenFor = null;
     renderChatPanel();
-    switchView('messages').then(() => {
-      el.chatDraftPanel.querySelector('.draft-edit-textarea')?.focus();
-    });
+    switchView('messages');
+    el.chatDraftPanel.querySelector('.draft-edit-textarea')?.focus();
     showToast(
       looksOrderSpecific(useInChatBtn.dataset.text)
         ? 'Respuesta insertada — esta trae un dato específico del pedido original (ej. número de guía): verifica y actualízalo antes de publicar.'
@@ -1581,11 +1559,10 @@ function statusCountsHtml(records) {
   const chip = (status, cls, label) => `
     <button class="badge ${cls}" aria-selected="${state.statusFilter === status}" data-status="${status}">${label}</button>
   `;
-  const lbl = (icon, text, n) => `<span class="chip-label"><span class="chip-icon" aria-hidden="true">${icon}</span>${text}</span><span class="chip-count">${n}</span>`;
-  return chip('', 'all', lbl('☰', 'Todas', records.length))
-    + chip('pendiente', 'pendiente', lbl(STATUS_ICON.pendiente, 'Pendientes', counts.pendiente))
-    + chip('mediacion', 'mediacion', lbl(STATUS_ICON.mediacion, 'Mediación', counts.mediacion))
-    + chip('respondido', 'respondido', lbl(STATUS_ICON.respondido, 'Respondidos', counts.respondido));
+  return chip('', 'all', `Todas (${records.length})`)
+    + chip('pendiente', 'pendiente', `${STATUS_ICON.pendiente} ${counts.pendiente} pendiente${counts.pendiente === 1 ? '' : 's'}`)
+    + chip('mediacion', 'mediacion', `${STATUS_ICON.mediacion} ${counts.mediacion} mediaci${counts.mediacion === 1 ? 'ón' : 'ones'}`)
+    + chip('respondido', 'respondido', `${STATUS_ICON.respondido} ${counts.respondido} respondido${counts.respondido === 1 ? '' : 's'}`);
 }
 
 // Filtro aparte de "categoría" (refacturas / envíos acordados) — no reemplaza al de
@@ -1618,8 +1595,8 @@ function categoryCountsHtml(records) {
   const chip = (cat, label) => `
     <button class="badge ${cat}" aria-selected="${state.categoryFilter === cat}" data-category="${cat}">${label}</button>
   `;
-  return chip('refactura', `<span class="chip-label"><span class="chip-icon" aria-hidden="true">🧾</span>Refacturas</span><span class="chip-count">${refacturas}</span>`)
-    + chip('envio_acordado', `<span class="chip-label"><span class="chip-icon" aria-hidden="true">📦</span>Envíos acordados</span><span class="chip-count">${envios}</span>`);
+  return chip('refactura', `🧾 ${refacturas} refactura${refacturas === 1 ? '' : 's'}`)
+    + chip('envio_acordado', `📦 ${envios} acordado${envios === 1 ? '' : 's'}`);
 }
 
 function timeAgo(iso) {
@@ -1730,54 +1707,6 @@ function saleInfoHtml(r) {
   }
   return bits.join(' ');
 }
-
-// Solo la hora (12:34 p.m.) — para las burbujas del hilo, donde el día ya lo da el
-// separador de fecha.
-function fmtClock(iso) {
-  if (!iso) return '';
-  return new Date(iso).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
-}
-
-// Ficha del pedido arriba del hilo: producto (con liga a la publicación), número de
-// pedido con botón de copiar, fecha de venta, estatus de envío / FULL y liga a la
-// venta en Mercado Libre. Todo sale de campos que ya trae cada registro.
-function orderCardHtml(r) {
-  const saleDate = fmtSaleDate(r.saleDate);
-  const shipping = [
-    r.shippingStatusLabel ? `<span class="badge shipping-badge">${escapeHtml(r.shippingStatusLabel)}</span>` : '',
-    r.isFull ? '<span class="badge full-badge" title="Fulfillment: Mercado Libre gestiona el envío">FULL</span>' : '',
-  ].join(' ').trim();
-  const field = (label, value) => `
-    <div class="order-field">
-      <span class="order-field-label">${label}</span>
-      <span class="order-field-value">${value}</span>
-    </div>`;
-  return `
-    <div class="order-product">
-      <span class="order-product-icon" aria-hidden="true">📦</span>
-      <div class="order-product-title">${itemTitlesHtml(r)}</div>
-    </div>
-    <div class="order-fields">
-      ${field('Pedido', `${escapeHtml(r.orderId || '—')}${r.orderId ? ` <button type="button" class="order-copy" data-copy="${escapeHtml(r.orderId)}" aria-label="Copiar número de pedido" title="Copiar número de pedido">⧉</button>` : ''}`)}
-      ${saleDate ? field('Vendido', escapeHtml(saleDate)) : ''}
-      ${shipping ? field('Envío', shipping) : ''}
-      ${r.isRefacturaCandidate ? field('Factura', '<span class="badge refactura">🧾 Refactura</span>') : ''}
-      ${r.orderUrl ? `<a class="order-ml-link" href="${escapeHtml(r.orderUrl)}" target="_blank" rel="noopener">Ver venta en ML ↗</a>` : ''}
-    </div>
-  `;
-}
-
-el.chatOrderCard.addEventListener('click', async (e) => {
-  const btn = e.target.closest('.order-copy');
-  if (!btn) return;
-  try {
-    await navigator.clipboard.writeText(btn.dataset.copy);
-    btn.textContent = '✓';
-    setTimeout(() => { btn.textContent = '⧉'; }, 1200);
-  } catch {
-    showToast('No se pudo copiar el número de pedido');
-  }
-});
 
 function fmtTime(iso) {
   if (!iso) return '';
@@ -2159,79 +2088,6 @@ function bankPickerHtml(r) {
   `;
 }
 
-// Guarda el texto del textarea de edición de la tarjeta donde vive `btn`.
-// Devuelve true si se guardó.
-async function saveDraftEdit(btn) {
-  const card = btn.closest('.draft-card');
-  const textarea = card.querySelector('.draft-edit-textarea');
-  const text = textarea.value.trim();
-  if (!text) {
-    showToast('El borrador no puede quedar vacío.');
-    return false;
-  }
-  const originalLabel = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Guardando...';
-  try {
-    const res = await fetch(`/api/messages/${btn.dataset.pack}/draft`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Error desconocido');
-    state.editingPackId = null;
-    state.editingDraftText = null;
-    showToast('Borrador guardado', 'success');
-    await loadMessages();
-    return true;
-  } catch (err) {
-    showToast(`Error al guardar: ${err.message}`);
-    btn.disabled = false;
-    btn.textContent = originalLabel;
-    return false;
-  }
-}
-
-// Publica en Mercado Libre el borrador guardado de `packId` (con confirmación).
-async function publishDraft(packId, buyer, btn) {
-  const pending = state.pendingAttachments[packId];
-  if (pending?.uploading) {
-    showToast('Espera a que termine de subirse el PDF antes de publicar.');
-    return;
-  }
-  if (pending?.error) {
-    showToast('El PDF no se subió correctamente — quítalo o reinténtalo antes de publicar.');
-    return;
-  }
-  const confirmed = await showConfirm(
-    `¿Enviar esta respuesta a ${buyer} en Mercado Libre?\n\nEsta acción es real e irreversible.`,
-  );
-  if (!confirmed) return;
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = 'Publicando...';
-  }
-  try {
-    const res = await fetch(`/api/messages/${packId}/publish`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ attachments: pending ? [{ filename: pending.filename, mimeType: pending.mimeType }] : [] }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Error desconocido');
-    delete state.pendingAttachments[packId];
-    showToast('Respuesta publicada correctamente', 'success');
-    await loadMessages();
-  } catch (err) {
-    showToast(`Error al publicar: ${err.message}`);
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = 'Publicar';
-    }
-  }
-}
-
 async function handleDraftAction(e) {
   const copyBtn = e.target.closest('.copyBtn');
   if (copyBtn) {
@@ -2247,11 +2103,6 @@ async function handleDraftAction(e) {
     state.editingPackId = editBtn.dataset.pack;
     state.editingDraftText = r?.draftAnswer?.text ?? '';
     renderChatPanel();
-    const textarea = el.chatDraftPanel.querySelector('.draft-edit-textarea');
-    if (textarea) {
-      textarea.focus();
-      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-    }
     return;
   }
 
@@ -2302,13 +2153,69 @@ async function handleDraftAction(e) {
 
   const saveEditBtn = e.target.closest('.saveEditBtn');
   if (saveEditBtn) {
-    await saveDraftEdit(saveEditBtn);
+    const card = saveEditBtn.closest('.draft-card');
+    const textarea = card.querySelector('.draft-edit-textarea');
+    const text = textarea.value.trim();
+    if (!text) {
+      showToast('El borrador no puede quedar vacío.');
+      return;
+    }
+    saveEditBtn.disabled = true;
+    saveEditBtn.textContent = 'Guardando...';
+    try {
+      const res = await fetch(`/api/messages/${saveEditBtn.dataset.pack}/draft`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error desconocido');
+      state.editingPackId = null;
+      state.editingDraftText = null;
+      showToast('Borrador guardado', 'success');
+      await loadMessages();
+    } catch (err) {
+      showToast(`Error al guardar: ${err.message}`);
+      saveEditBtn.disabled = false;
+      saveEditBtn.textContent = 'Guardar cambios';
+    }
     return;
   }
 
   const publishBtn = e.target.closest('.publishBtn');
   if (publishBtn) {
-    await publishDraft(publishBtn.dataset.pack, publishBtn.dataset.buyer, publishBtn);
+    const packId = publishBtn.dataset.pack;
+    const pending = state.pendingAttachments[packId];
+    if (pending?.uploading) {
+      showToast('Espera a que termine de subirse el PDF antes de publicar.');
+      return;
+    }
+    if (pending?.error) {
+      showToast('El PDF no se subió correctamente — quítalo o reinténtalo antes de publicar.');
+      return;
+    }
+    const confirmed = await showConfirm(
+      `¿Enviar esta respuesta a ${publishBtn.dataset.buyer} en Mercado Libre?\n\nEsta acción es real e irreversible.`,
+    );
+    if (!confirmed) return;
+    publishBtn.disabled = true;
+    publishBtn.textContent = 'Publicando...';
+    try {
+      const res = await fetch(`/api/messages/${packId}/publish`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ attachments: pending ? [{ filename: pending.filename, mimeType: pending.mimeType }] : [] }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Error desconocido');
+      delete state.pendingAttachments[packId];
+      showToast('Respuesta publicada correctamente', 'success');
+      await loadMessages();
+    } catch (err) {
+      showToast(`Error al publicar: ${err.message}`);
+      publishBtn.disabled = false;
+      publishBtn.textContent = 'Publicar';
+    }
     return;
   }
 
@@ -2499,10 +2406,8 @@ function renderChatPanel() {
 
   el.chatAvatar.innerHTML = avatarHtml(r.buyerName);
   el.chatTitle.textContent = r.buyerName;
-  // Todo el detalle del pedido vive en la ficha (orderCardHtml), una sola vez — el
-  // encabezado queda solo con nombre, estrella y tiempo de espera.
-  el.chatItem.hidden = true;
-  el.chatOrderCard.innerHTML = orderCardHtml(r);
+  const chatSaleInfo = saleInfoHtml(r);
+  el.chatItem.innerHTML = `Pedido ${escapeHtml(r.orderId || '—')} · ${itemTitlesHtml(r)}${chatSaleInfo ? ` · ${chatSaleInfo}` : ''}`;
 
   const isFlagged = state.flags.has(r.packId);
   el.chatFlagBtn.textContent = isFlagged ? '★' : '☆';
@@ -2527,15 +2432,7 @@ function renderChatPanel() {
   }
 
   const ATTACHMENT_PLACEHOLDER_TEXTS = ['[imagen adjunta]', '[PDF adjunto]', '[imagen y PDF adjuntos]'];
-  // Mensajes del cliente que llegaron DESPUÉS de la última respuesta del vendedor:
-  // son los que falta contestar. Solo se marcan mientras la conversación sigue
-  // pendiente (en una ya respondida no hay nada "nuevo" que atender).
-  let lastSellerIndex = -1;
-  r.messages.forEach((m, i) => { if (m.sender === 'vendedor') lastSellerIndex = i; });
-  const markNew = r.status === 'pendiente';
-  let prevDay = null;
-  let newDividerShown = false;
-  const messagesHtml = r.messages.map((m, i) => {
+  const messagesHtml = r.messages.map((m) => {
     const hasRealText = m.text && !ATTACHMENT_PLACEHOLDER_TEXTS.includes(m.text);
     const attachmentsHtml = (m.attachments || []).map((a) => {
       const src = `/api/attachments/${encodeURIComponent(a.filename)}?siteId=${encodeURIComponent(a.siteId || '')}`;
@@ -2545,22 +2442,9 @@ function renderChatPanel() {
       }
       return `<a class="msg-image-link" href="${src}" target="_blank" rel="noopener"><img class="msg-image" src="${src}" alt="Imagen adjunta del cliente" loading="lazy" /></a>`;
     }).join('');
-    // Separador de día (Hoy / Ayer / 8 de diciembre de 2026) cuando cambia la fecha,
-    // para que cada burbuja solo cargue la hora.
-    const day = m.date ? new Date(m.date).toDateString() : null;
-    const dayHtml = day && day !== prevDay
-      ? `<div class="thread-divider thread-day"><span>${escapeHtml(dayLabel(m.date))}</span></div>`
-      : '';
-    prevDay = day || prevDay;
-    const isNew = markNew && m.sender === 'cliente' && i > lastSellerIndex;
-    const newHtml = isNew && !newDividerShown
-      ? '<div class="thread-divider thread-new"><span>Sin responder</span></div>'
-      : '';
-    if (isNew) newDividerShown = true;
     return `
-      ${dayHtml}${newHtml}
-      <div class="msg ${m.sender}${isNew ? ' msg-new' : ''}">
-        <div class="meta"><span class="meta-who">${m.sender === 'cliente' ? 'Cliente' : 'Vendedor'}</span><time datetime="${escapeHtml(m.date || '')}" title="${escapeHtml(fmtDate(m.date))}">${fmtClock(m.date)}</time></div>
+      <div class="msg ${m.sender}">
+        <div class="meta">${m.sender === 'cliente' ? 'Cliente' : 'Vendedor'} · ${fmtDate(m.date)}</div>
         ${hasRealText ? `<div>${escapeHtml(m.text)}</div>` : ''}
         ${attachmentsHtml}
       </div>
@@ -2747,10 +2631,8 @@ el.viewSwitch?.addEventListener('keydown', (e) => {
   const currentIndex = tabs.indexOf(document.activeElement);
   if (currentIndex === -1) return;
   let nextIndex = null;
-  // Barra lateral (vertical) en pantallas anchas, horizontal en angostas: se aceptan
-  // ambas parejas de flechas.
-  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIndex = (currentIndex + 1) % tabs.length;
-  else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+  if (e.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabs.length;
+  else if (e.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
   else if (e.key === 'Home') nextIndex = 0;
   else if (e.key === 'End') nextIndex = tabs.length - 1;
   if (nextIndex === null) return;

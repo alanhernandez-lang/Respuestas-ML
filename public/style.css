@@ -1,65 +1,49 @@
-/* ============ Sistema de diseño ============
-   Un solo juego de tokens con light-dark(): cada color declara su versión clara y
-   oscura en la MISMA línea, y el navegador elige según el color-scheme calculado
-   de :root. Antes había tres bloques duplicados (claro, oscuro por @media, oscuro
-   por [data-theme]) que había que mantener sincronizados a mano.
-
-   Cómo se elige el tema: :root declara "light dark" (sigue al sistema operativo);
-   el toggle de la barra superior pone data-theme="light|dark" en <html> (ver
-   theme-init.js / applyTheme() en app.js) y eso fija color-scheme a uno solo — y
-   con él, todos los light-dark() de abajo, los scrollbars y los controles nativos.
-
-   Los tonos de estado (--pending/--answered/--mediation/--urgent/...) son los
-   mismos que ya estaban medidos para contraste AA (≥4.5:1 sobre su fondo -bg). */
 :root {
-  color-scheme: light dark;
-
-  --font-sans: "Inter", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Space Grotesk", var(--font-sans);
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-
-  --bg: light-dark(#eef2ee, #0d1110);
-  --surface: light-dark(#ffffff, #151a18);
-  --surface-2: light-dark(#f6f8f5, #1b211f);
-  --surface-3: light-dark(#edf1ec, #232a27);
-  --text: light-dark(#111613, #e8eee9);
-  --muted: light-dark(#5b645e, #99a49d);
-  --border: light-dark(#e1e6e0, #29312d);
-  --border-strong: light-dark(#cbd3ca, #39433e);
-  /* Borde de campos de texto: ≥3:1 contra --surface (WCAG 1.4.11) para que el
-     límite del control se vea, a diferencia de --border que es solo decorativo. */
-  --field-border: light-dark(#8c968e, #67726c);
-
-  --accent: light-dark(#1d7a4c, #4fc286);
-  --accent-strong: light-dark(#15623c, #72d49f);
-  --accent-contrast: light-dark(#ffffff, #05140c);
-  --accent-soft: color-mix(in oklab, var(--accent) 12%, transparent);
-  --accent-ring: color-mix(in oklab, var(--accent) 28%, transparent);
-
-  --pending: light-dark(#9c4813, #f0a260);
-  --pending-bg: light-dark(#fbeadf, #3a2a1a);
-  --answered: light-dark(#206b46, #7fd39c);
-  --answered-bg: light-dark(#e4f3e8, #183024);
-  --mediation: light-dark(#a33a3a, #f08a8a);
-  --mediation-bg: light-dark(#f8e3e3, #3a1a1a);
-  --mediator-bg: light-dark(#ebe7f8, #2a2540);
-  /* Urgencia por tiempo de espera (ver waitingInfo() en app.js): 24-72h; el nivel
-     crítico (72h+) reutiliza --mediation. */
-  --urgent: light-dark(#8a5f00, #e8b34e);
-  --urgent-bg: light-dark(#fdf0d5, #3a2f14);
-  /* Estrella de seguimiento (ver toggleFlag() en app.js) — ícono, no texto. */
-  --flag: light-dark(#b45309, #fbbf24);
-  /* Badge "FULL" (fulfillment de Mercado Libre). */
-  --full: light-dark(#1d4ed8, #93b4ff);
-  --full-bg: light-dark(#e0e7ff, #1e2a4a);
-  /* Categorías de automatización (ver categoryCountsHtml en app.js). */
-  --refactura: light-dark(#8526c9, #d8a8ff);
-  --refactura-bg: light-dark(#f3e5ff, #2f1a42);
-  --acordado: light-dark(#0d7a70, #5eead4);
-  --acordado-bg: light-dark(#dbf5f1, #12332e);
-
-  /* Avatares: tonos oscuros a propósito para que las iniciales blancas cumplan AA
-     en ambos temas. */
+  --bg: #f4f6f3;
+  --surface: #ffffff;
+  --surface-2: #fafbf9;
+  --text: #1a1d18;
+  --muted: #6b7169;
+  --border: #e5e7e1;
+  --accent: #2f7d54;
+  --accent-strong: #256842;
+  --accent-contrast: #ffffff;
+  /* --pending y --answered llevados un poco más oscuros que el ajuste anterior:
+     medidos contra --pending-bg/--answered-bg dan ~4.2:1 y ~4.6:1 (el primero
+     por debajo del mínimo AA de 4.5:1 para texto normal, el segundo al filo).
+     Con estos tonos quedan en ~5.4:1 y ~5.7:1, con margen real. */
+  --pending: #9c4813;
+  --pending-bg: #fbeadf;
+  --answered: #206b46;
+  --answered-bg: #e4f3e8;
+  --mediation: #a33a3a;
+  --mediation-bg: #f8e3e3;
+  --mediator-bg: #e6e2f5;
+  /* Para el indicador de urgencia por tiempo de espera (ver waitingInfo() en app.js):
+     nivel intermedio (24-72h esperando) — el nivel crítico (72h+) reutiliza --mediation,
+     porque a esas alturas comunica lo mismo que un reclamo: "esto necesita atención ya".
+     Medido contra --urgent-bg: la versión anterior (#9a6b00) daba ~4.15:1, por debajo
+     del mínimo AA de 4.5:1 para texto normal — este tono da ~5:1. */
+  --urgent: #8a5f00;
+  --urgent-bg: #fdf0d5;
+  /* Color de la estrella de "seguimiento" (ver toggleFlag() en app.js) — es solo un
+     ícono sobre fondos claros/oscuros, no texto, así que no necesita el mismo escrutinio
+     de contraste AA que --pending/--answered/--mediation. */
+  --flag: #b45309;
+  /* Badge "FULL" (fulfillment de Mercado Libre) — mismo perfil de contraste que
+     --pending/--mediation (texto saturado sobre fondo muy pálido). */
+  --full: #1d4ed8;
+  --full-bg: #e0e7ff;
+  /* Categorías de automatización (refacturas / envíos acordados con el comprador,
+     ver categoryCountsHtml en app.js) — mismo perfil de contraste que el resto
+     (texto saturado sobre fondo muy pálido), en tonos que no chocan con los tres
+     colores de estado (naranja/verde/rojo) ni con FULL (azul). */
+  --refactura: #8526c9;
+  --refactura-bg: #f3e5ff;
+  --acordado: #0d7a70;
+  --acordado-bg: #dbf5f1;
+  /* Tonos oscurecidos a propósito (vs. la paleta "pastel" original) para que las
+     iniciales blancas del avatar cumplan contraste AA (>=4.5:1) sobre cualquiera. */
   --av-1: #1d4ed8;
   --av-2: #7e22ce;
   --av-3: #0f766e;
@@ -69,37 +53,89 @@
   --av-7: #0e7490;
   --av-8: #9f1239;
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
+  --radius-sm: 7px;
+  --radius-md: 11px;
   --radius-lg: 16px;
-  --radius-xl: 22px;
-
-  /* Sombras en capas (contacto + ambiente) — el color de la sombra también cambia
-     por tema, porque en oscuro una sombra gris translúcida apenas se nota. */
-  --sh-1: light-dark(rgb(16 30 22 / 0.06), rgb(0 0 0 / 0.35));
-  --sh-2: light-dark(rgb(16 30 22 / 0.10), rgb(0 0 0 / 0.5));
-  --shadow-sm: 0 1px 2px var(--sh-1), 0 1px 3px var(--sh-1);
-  --shadow-md: 0 1px 2px var(--sh-1), 0 8px 24px -8px var(--sh-2);
-  --shadow-lg: 0 2px 6px var(--sh-1), 0 24px 56px -12px var(--sh-2);
-
-  /* Scrollbar: el pulgar mantiene ≥3:1 contra el fondo (en macOS el riel es
-     transparente/overlay, así que se mide contra la superficie, no contra el riel). */
-  --scrollbar-thumb: light-dark(#8a948c, #6a7570);
-  --scrollbar-track: transparent;
-
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-
-  accent-color: var(--accent);
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  --shadow-sm: 0 1px 2px rgba(20, 25, 20, 0.06);
+  --shadow-md: 0 3px 10px rgba(20, 25, 20, 0.08);
+  --shadow-lg: 0 10px 32px rgba(20, 25, 20, 0.14);
 }
 
-/* Tema elegido a mano desde el botón de la barra superior (se guarda en
-   localStorage y se aplica antes de pintar, ver theme-init.js). Fijar color-scheme
-   basta: todos los light-dark() de arriba se resuelven solos. */
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+/* Tema oscuro automático (según el sistema operativo) — se ignora si la persona
+   ya elegió un tema a mano (ver bloque [data-theme] más abajo, que tiene prioridad
+   porque aparece después en la hoja). */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #14171a;
+    --surface: #1d2124;
+    --surface-2: #23282b;
+    --text: #edf1ec;
+    --muted: #97a098;
+    --border: #33393d;
+    --accent: #5cb884;
+    --accent-strong: #79cc9e;
+    --accent-contrast: #0c130e;
+    --pending: #f0a260;
+    --pending-bg: #3a2a1a;
+    --answered: #7fd39c;
+    --answered-bg: #1a3226;
+    --mediation: #f08a8a;
+    --mediation-bg: #3a1a1a;
+    --mediator-bg: #2a2540;
+    --urgent: #e8b34e;
+    --urgent-bg: #3a2f14;
+    --flag: #fbbf24;
+    --full: #93b4ff;
+    --full-bg: #1e2a4a;
+    --refactura: #d8a8ff;
+    --refactura-bg: #2f1a42;
+    --acordado: #5eead4;
+    --acordado-bg: #12332e;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 3px 10px rgba(0, 0, 0, 0.35);
+    --shadow-lg: 0 10px 32px rgba(0, 0, 0, 0.45);
+  }
+}
 
-::selection { background: color-mix(in oklab, var(--accent) 28%, transparent); }
+/* Tema elegido a mano desde el botón de la barra superior (independiente del
+   sistema operativo). Se guarda en localStorage y se aplica como atributo en
+   <html> antes de pintar, para no dar el "flash" del tema equivocado. */
+:root[data-theme="dark"] {
+  --bg: #14171a;
+  --surface: #1d2124;
+  --surface-2: #23282b;
+  --text: #edf1ec;
+  --muted: #97a098;
+  --border: #33393d;
+  --accent: #5cb884;
+  --accent-strong: #79cc9e;
+  --accent-contrast: #0c130e;
+  --pending: #f0a260;
+  --pending-bg: #3a2a1a;
+  --answered: #7fd39c;
+  --answered-bg: #1a3226;
+  --mediation: #f08a8a;
+  --mediation-bg: #3a1a1a;
+  --mediator-bg: #2a2540;
+  --urgent: #e8b34e;
+  --urgent-bg: #3a2f14;
+  --flag: #fbbf24;
+  --full: #93b4ff;
+  --full-bg: #1e2a4a;
+  --refactura: #d8a8ff;
+  --refactura-bg: #2f1a42;
+  --acordado: #5eead4;
+  --acordado-bg: #12332e;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 3px 10px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 10px 32px rgba(0, 0, 0, 0.45);
+}
+
+:root { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { color-scheme: dark; }
+}
 
 * { box-sizing: border-box; }
 
@@ -133,11 +169,13 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
-/* Movimiento: ya no hay una regla global que ponga todas las duraciones en 0.01ms
-   (hacía algunos cambios MÁS bruscos). Cada animación espacial (entrar deslizando,
-   escalar, levantar al hover) vive dentro de @media (prefers-reduced-motion:
-   no-preference) más abajo, en la sección "Movimiento"; los cambios de color/fondo
-   siguen activos para todos. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 
 /* Varios elementos (chat-empty, chat-open, chat-layout, etc.) tienen su propio
    `display` fijado por clase. Sin esto, ese `display` le gana a la ocultación
@@ -149,35 +187,49 @@ html, body { height: 100%; }
 
 body {
   margin: 0;
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-feature-settings: "cv11", "ss01";
-  background-color: var(--bg);
-  /* Dos halos muy suaves (verde de marca arriba-izq., azul arriba-der.) detrás de
-     las tarjetas: le dan profundidad al fondo sin competir con el contenido. */
-  background-image:
-    radial-gradient(1100px 520px at -5% -10%, color-mix(in oklab, var(--accent) 13%, transparent), transparent 65%),
-    radial-gradient(900px 480px at 105% -5%, color-mix(in oklab, var(--full) 9%, transparent), transparent 60%);
-  background-attachment: fixed;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-  /* Barra lateral fija a la izquierda + área de trabajo; toda la altura de la
-     ventana es para el trabajo (antes, dos franjas de header se comían ~120px). */
-  display: grid;
-  grid-template-columns: 264px minmax(0, 1fr);
-  height: 100dvh;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
-h1, h2, h3, .chart-stat-value { font-family: var(--font-display); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--muted) 35%, transparent); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--muted) 55%, transparent); background-clip: padding-box; }
 
-/* Scrollbars: scrollbar-color (heredado de :root, arriba) es lo estándar; los
-   ::-webkit-scrollbar solo entran en navegadores que aún no lo soportan. */
-@supports not (scrollbar-color: auto) {
-  ::-webkit-scrollbar { width: 12px; height: 12px; }
-  ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
-  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 999px; border: 3px solid transparent; background-clip: padding-box; }
+/* Dos franjas en vez de una sola fila apretada: .header-top (identidad — marca,
+   pestañas, cuenta) es la barra "tranquila"; .header-actions (sincronizar/regenerar)
+   tiene su propio fondo (--surface-2) para leerse como una sección de trabajo aparte,
+   no como más botones sueltos compitiendo por el mismo renglón. */
+header {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Mismo max-width que #viewMessages/#viewLog (ver más abajo) — sin esto, en un
+   monitor ancho el fondo del header sigue estirándose de borde a borde (correcto,
+   es la franja completa) pero su CONTENIDO también se estiraba con él, dejando
+   huecos enormes entre marca/pestañas/cuenta y entre sincronizar/regenerar. */
+.header-top {
+  max-width: 1400px;
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 0.6rem 1.5rem;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1rem;
 }
 
 .brand { display: flex; align-items: center; gap: 0.65rem; justify-self: start; min-width: 0; }
@@ -185,62 +237,87 @@ h1, h2, h3, .chart-stat-value { font-family: var(--font-display); }
 .view-switch {
   justify-self: center;
   display: flex;
-  gap: 0.25rem;
-  background: color-mix(in oklab, var(--surface-3) 85%, transparent);
+  gap: 0.2rem;
+  background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 0.25rem;
-  box-shadow: inset 0 1px 2px var(--sh-1);
+  padding: 0.2rem;
 }
 
 .view-tab {
-  position: relative;
   border: none;
   background: transparent;
   color: var(--muted);
-  font-weight: 600;
-  font-size: 0.86rem;
-  padding: 0.45rem 1.05rem;
+  font-weight: 650;
+  font-size: 0.85rem;
+  padding: 0.4rem 1rem;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  transition: color 0.15s ease, background 0.15s ease;
 }
-/* La "píldora" de la pestaña activa lleva un view-transition-name: al cambiar de
-   vista (switchView() en app.js usa document.startViewTransition) el navegador la
-   desliza de una pestaña a otra en vez de apagar una y prender la otra. */
 .view-tab[aria-selected="true"] {
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-sm), 0 0 0 1px var(--border);
-  view-transition-name: active-tab;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  box-shadow: var(--shadow-sm);
 }
-.view-tab:hover:not([aria-selected="true"]) { color: var(--text); background: color-mix(in oklab, var(--surface) 55%, transparent); }
+.view-tab:hover:not([aria-selected="true"]) { color: var(--text); }
 
 .brand-mark {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 11px;
-  background: linear-gradient(145deg, #34a86b, #1d7a4c 55%, #11553a);
-  color: #fff;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 0.82rem;
-  letter-spacing: 0.01em;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+  color: var(--accent-contrast);
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
   flex-shrink: 0;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25), 0 4px 12px -2px color-mix(in oklab, #1d7a4c 55%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 
 h1 {
-  font-size: 1.08rem;
-  font-weight: 600;
+  font-size: 1.1rem;
+  font-weight: 650;
   margin: 0;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
 }
 
+.brand-sep { color: var(--muted); font-weight: 400; margin: 0 0.15rem; }
+
+.header-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  justify-self: end;
+}
+
+/* Franja de trabajo bajo la identidad (ver comentario junto a `header` arriba):
+   sincronizar (+ su estado) a la izquierda, regenerar borradores a la derecha —
+   dos acciones de fondo/datos, separadas de la navegación de arriba. El fondo
+   --surface-2 va en .header-actions (de borde a borde, como toda la franja);
+   .header-actions-inner es quien limita el ANCHO del contenido a 1400px — sin esa
+   separación, en un monitor ancho el hueco entre sincronizar y regenerar crecía
+   tanto como la pantalla (ver captura: eso es lo que se veía "vacío" en medio). */
+.header-actions {
+  display: flex;
+  justify-content: center;
+  padding: 0.5rem 1.5rem;
+  background: var(--surface-2);
+  border-top: 1px solid var(--border);
+}
+
+.header-actions-inner {
+  max-width: 1400px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
 
 .sync-group {
   display: flex;
@@ -327,15 +404,16 @@ h1 {
   z-index: 20;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
-  padding: 0.75rem;
+  padding: 0.7rem;
+  animation: pop-in 0.14s ease;
 }
 
 .account-menu {
   position: absolute;
-  bottom: calc(100% + 10px);
-  left: 0;
+  top: calc(100% + 8px);
+  right: 0;
   min-width: 200px;
   display: flex;
   flex-direction: column;
@@ -343,10 +421,8 @@ h1 {
 }
 
 .icon-btn {
-  background: var(--surface);
+  background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: var(--shadow-sm);
   color: var(--text);
   width: 38px;
   height: 38px;
@@ -362,8 +438,24 @@ h1 {
   flex-shrink: 0;
   transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
 }
-.icon-btn:hover { background: var(--accent-soft); border-color: color-mix(in oklab, var(--accent) 50%, var(--border)); }
+.icon-btn:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: var(--accent); }
+.icon-btn:active { transform: translateY(1px); }
 
+/* Filtros de estado/categoría: viven en .header-filters, dentro de la franja de
+   acciones del header (ver .header-actions-inner) — no en la barra lateral. Ahí los
+   330px de ancho obligaban a elegir entre etiquetas completas cortadas a media
+   palabra o un scroll horizontal poco evidente; aquí, con el ancho de sobra del
+   header, cada grupo (estado / categoría, ver statusCountsHtml/categoryCountsHtml en
+   app.js) es su propia fila interna que envuelve sin problema si hace falta. */
+.header-filters {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  justify-content: center;
+}
 .status-counts {
   display: flex;
   align-items: center;
@@ -371,23 +463,25 @@ h1 {
   gap: 0.4rem;
 }
 .status-counts .badge {
-  font-size: 0.77rem;
-  font-weight: 650;
-  padding: 0.3rem 0.7rem;
-  min-height: 29px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.28rem 0.6rem;
+  min-height: 27px;
   white-space: nowrap;
   cursor: pointer;
-  border: 1px solid color-mix(in oklab, currentColor 18%, transparent);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s var(--ease-out);
+  border: 1px solid transparent;
+  transition: border-color 0.12s ease, transform 0.08s ease;
 }
-.status-counts .badge:hover { border-color: color-mix(in oklab, currentColor 45%, transparent); }
-/* Filtro activo: anillo del color del propio chip (no solo el borde de 1px), para
-   que se distinga de un vistazo cuál está aplicado. */
-.status-counts .badge[aria-selected="true"] {
-  border-color: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in oklab, currentColor 18%, transparent);
+.status-counts .badge:hover { transform: translateY(-1px); }
+.status-counts .badge[aria-selected="true"] { border-color: currentColor; }
+.status-counts .badge.all { color: var(--text); background: var(--surface-2); font-weight: 600; }
+
+.chip-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+  flex-shrink: 0;
 }
-.status-counts .badge.all { color: var(--text); background: var(--surface); font-weight: 600; }
 
 /* Fila del buscador: el input manda (ocupa todo el ancho disponible) y el botón "⋯"
    al final abre el menú de Ordenar/Marcados/Leído (ver .filters-menu) — así esa fila
@@ -456,12 +550,12 @@ h1 {
   min-height: 30px;
   border-radius: 999px;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-2);
   color: var(--text);
   cursor: pointer;
   white-space: nowrap;
 }
-.chip-toggle:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.chip-toggle:hover { border-color: var(--muted); }
 .chip-toggle[aria-pressed="true"] {
   border-color: var(--flag);
   color: var(--flag);
@@ -483,16 +577,15 @@ h1 {
   display: flex;
   align-items: flex-start;
   gap: 0.6rem;
-  padding: 0.85rem 1rem 0.85rem 1.1rem;
-  border-radius: var(--radius-lg);
+  padding: 0.8rem 1.05rem;
+  border-radius: var(--radius-md);
   font-size: 0.88rem;
-  font-weight: 500;
-  line-height: 1.4;
   color: #fff;
-  box-shadow: var(--shadow-lg), inset 0 1px 0 rgb(255 255 255 / 0.14);
+  box-shadow: var(--shadow-lg);
+  animation: toast-in 0.18s ease;
 }
-.toast.error { background: linear-gradient(180deg, #c22f26, #a8231b); }
-.toast.success { background: linear-gradient(180deg, #23774b, #1b5f3b); }
+.toast.error { background: #b3261e; }
+.toast.success { background: #256842; }
 .toast-close {
   background: transparent;
   border: none;
@@ -516,19 +609,21 @@ h1 {
 .toast-close:focus-visible { outline: 2px solid #fff; outline-offset: 1px; box-shadow: none; }
 
 @keyframes toast-in {
-  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes overlay-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pop-in {
-  from { opacity: 0; transform: scale(0.96) translateY(6px); }
+  from { opacity: 0; transform: scale(0.97) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
 .confirm-overlay {
   position: fixed;
   inset: 0;
-  background: rgb(8 14 11 / 0.45);
-  backdrop-filter: blur(6px) saturate(1.2);
+  background: rgba(10, 14, 10, 0.5);
+  backdrop-filter: blur(1px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -538,12 +633,12 @@ h1 {
 
 .confirm-box {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  padding: 1.6rem;
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
   width: calc(100% - 2rem);
-  max-width: 400px;
+  max-width: 380px;
   box-shadow: var(--shadow-lg);
+  animation: pop-in 0.16s ease;
 }
 .confirm-box p { margin: 0 0 1.25rem; white-space: pre-line; line-height: 1.45; }
 
@@ -568,6 +663,7 @@ h1 {
 .lightbox-img {
   max-width: 100%;
   max-height: 100%;
+  animation: pop-in 0.18s ease;
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-lg);
 }
@@ -592,25 +688,22 @@ h1 {
 .lightbox-close:hover { background: rgba(255, 255, 255, 0.22); }
 .lightbox-close:focus-visible { outline: 2px solid #fff; outline-offset: 2px; box-shadow: none; }
 
-input, select, button, textarea {
+input, select, button {
   font: inherit;
   padding: 0.55rem 0.8rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--bg);
   color: var(--text);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, color 0.15s ease;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
-input, select, textarea { border-color: var(--field-border); }
-input:hover, select:hover { border-color: var(--muted); }
-input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 
 button { min-height: 34px; }
 
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible {
+input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 /* Filas clicables que son <div role="button"> (tarjeta de conversación, renglón de
@@ -623,20 +716,15 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-button#syncBtn,
-.btn-primary {
-  background: linear-gradient(180deg, color-mix(in oklab, var(--accent) 88%, white), var(--accent));
+button#syncBtn {
+  background: var(--accent);
   color: var(--accent-contrast);
-  border: 1px solid color-mix(in oklab, var(--accent) 80%, black);
+  border: none;
   cursor: pointer;
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 2px 6px -1px color-mix(in oklab, var(--accent) 45%, transparent);
+  box-shadow: var(--shadow-sm);
 }
-button#syncBtn:hover:not(:disabled),
-.btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, var(--accent), var(--accent-strong));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.2), 0 6px 14px -4px color-mix(in oklab, var(--accent) 55%, transparent);
-}
+button#syncBtn:hover:not(:disabled) { background: var(--accent-strong); }
 button#syncBtn:disabled { opacity: 0.6; cursor: default; }
 
 /* Pill con borde propio (no solo texto suelto) para que se lea como un indicador de
@@ -644,10 +732,8 @@ button#syncBtn:disabled { opacity: 0.6; cursor: default; }
 .sync-info {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
   color: var(--muted);
   font-size: 0.82rem;
-  font-variant-numeric: tabular-nums;
   background: var(--surface);
   border: 1px solid var(--border);
   padding: 0.3rem 0.7rem;
@@ -656,20 +742,20 @@ button#syncBtn:disabled { opacity: 0.6; cursor: default; }
 }
 
 main {
-  padding: 1rem 1.25rem;
-  overflow: auto;
+  padding: 1.1rem 1.5rem;
+  overflow-x: auto;
+  flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-#viewMessages, #viewLog { margin: 0 auto; width: 100%; flex: 1; min-height: 0; }
-#viewLog, #viewBank { max-width: 1400px; }
+#viewMessages, #viewLog { max-width: 1400px; margin: 0 auto; width: 100%; flex: 1; min-height: 0; }
 
 .draft-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   padding: 1.1rem 1.25rem;
   margin-bottom: 1rem;
   box-shadow: var(--shadow-sm);
@@ -711,24 +797,18 @@ main {
 .char-count-over { color: var(--mediation); font-weight: 600; }
 
 .draft-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--accent);
   font-weight: 700;
 }
 
-/* El borrador de la IA: degradado suave de marca en vez de un bloque verde plano,
-   para que se lea como "propuesta" y no como un mensaje más del hilo. */
 .draft-suggestion {
-  background:
-    linear-gradient(160deg, color-mix(in oklab, var(--accent) 9%, var(--surface)), color-mix(in oklab, var(--accent) 3%, var(--surface)));
-  border: 1px solid color-mix(in oklab, var(--accent) 28%, transparent);
-  border-radius: var(--radius-lg);
-  padding: 0.9rem 1rem;
+  background: var(--answered-bg);
+  border: 1px solid color-mix(in srgb, var(--answered) 25%, transparent);
+  border-radius: var(--radius-md);
+  padding: 0.85rem 0.95rem;
 }
 
 .draft-suggestion-head {
@@ -778,7 +858,7 @@ main {
 }
 .attachment-chip-remove:hover { color: var(--mediation); }
 
-.draft-text { white-space: pre-wrap; line-height: 1.55; }
+.draft-text { white-space: pre-wrap; line-height: 1.5; }
 
 .draft-charcount {
   font-size: 0.72rem;
@@ -815,51 +895,48 @@ main {
   font-weight: 600;
 }
 
-.btn-primary { padding: 0.6rem 1.15rem; }
+.btn-primary {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border: none;
+  padding: 0.6rem 1.15rem;
+  box-shadow: var(--shadow-sm);
+}
+.btn-primary:hover:not(:disabled) { background: var(--accent-strong); }
 .btn-primary:disabled { opacity: 0.6; cursor: default; box-shadow: none; }
 
 .btn-secondary {
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  color: var(--text);
-  font-size: 0.88rem;
-  font-weight: 550;
-  cursor: pointer;
-  box-shadow: var(--shadow-sm);
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.9rem;
 }
-.btn-secondary:hover:not(:disabled) { border-color: color-mix(in oklab, var(--accent) 45%, var(--border-strong)); background: var(--surface-2); }
+.btn-secondary:hover:not(:disabled) { color: var(--text); border-color: var(--muted); background: color-mix(in srgb, var(--muted) 8%, transparent); }
 .btn-secondary:disabled { opacity: 0.6; cursor: default; }
 
 .draft-edit-textarea {
   width: 100%;
   resize: vertical;
-  field-sizing: content;
-  min-height: 6lh;
   border: 1px solid var(--accent);
-  border-radius: var(--radius-md);
-  padding: 0.7rem 0.85rem;
-  background: var(--surface);
+  border-radius: var(--radius-sm);
+  padding: 0.6rem 0.75rem;
+  background: var(--bg);
   color: var(--text);
-  line-height: 1.5;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  line-height: 1.45;
 }
 
 .chat-layout {
   display: flex;
   min-height: 420px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md);
 }
 
 .chat-sidebar {
-  /* A pedido de Avigail (2026-12-12): la lista de clientes le quitaba mucho
-     volumen al espacio de contestar (antes 340px) — se angosta a 296px; los
-     nombres/badges/preview ya truncan con ellipsis (ver .conversation-item), así
-     que no se rompen con menos ancho. */
-  width: 296px;
+  width: 330px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -869,20 +946,18 @@ main {
 }
 
 .sidebar-toolbar {
-  padding: 0.85rem;
+  padding: 0.8rem;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   border-bottom: 1px solid var(--border);
-  background: var(--surface-2);
+  background: var(--surface);
 }
 
 .sidebar-toolbar input {
   width: 100%;
   flex: none;
-  height: 40px;
-  border-radius: 999px;
-  background-color: var(--surface);
+  height: 38px;
   box-sizing: border-box;
 }
 
@@ -908,7 +983,7 @@ input[type="search"] {
   }
 }
 
-.conversation-list { flex: 1; overflow-y: auto; padding: 0.45rem; }
+.conversation-list { flex: 1; overflow-y: auto; }
 
 .avatar {
   width: 40px;
@@ -919,38 +994,29 @@ input[type="search"] {
   justify-content: center;
   font-weight: 700;
   font-size: 0.82rem;
-  letter-spacing: 0.02em;
   color: #fff;
   flex-shrink: 0;
-  /* Brillo superior + anillo interior: el avatar se ve como "ficha" con volumen
-     en vez de un círculo plano. El color de fondo (clase .av-N) no cambia. */
-  background-image: linear-gradient(160deg, rgb(255 255 255 / 0.18), transparent 60%);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), var(--shadow-sm);
+  box-shadow: var(--shadow-sm);
 }
 
-.av-1 { background-color: var(--av-1); }
-.av-2 { background-color: var(--av-2); }
-.av-3 { background-color: var(--av-3); }
-.av-4 { background-color: var(--av-4); }
-.av-5 { background-color: var(--av-5); }
-.av-6 { background-color: var(--av-6); }
-.av-7 { background-color: var(--av-7); }
-.av-8 { background-color: var(--av-8); }
+.av-1 { background: var(--av-1); }
+.av-2 { background: var(--av-2); }
+.av-3 { background: var(--av-3); }
+.av-4 { background: var(--av-4); }
+.av-5 { background: var(--av-5); }
+.av-6 { background: var(--av-6); }
+.av-7 { background: var(--av-7); }
+.av-8 { background: var(--av-8); }
 
-/* Cada conversación es una "tarjeta" redondeada dentro de la lista (con aire entre
-   una y otra) en vez de renglones separados por líneas — se escanea más rápido y
-   la seleccionada destaca como objeto, no solo como un fondo distinto. */
 .conversation-item {
   display: flex;
-  gap: 0.75rem;
+  gap: 0.7rem;
   align-items: flex-start;
-  padding: 0.75rem 0.8rem 0.75rem 0.75rem;
-  margin-bottom: 0.2rem;
+  padding: 0.7rem 0.9rem;
   cursor: pointer;
-  border: 1px solid transparent;
+  border-bottom: 1px solid var(--border);
   border-left: 3px solid transparent;
-  border-radius: var(--radius-md);
-  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background 0.1s ease;
 }
 
 /* Franja de color por estado en TODAS las filas (no solo la seleccionada): así con
@@ -964,15 +1030,10 @@ input[type="search"] {
 
 .conversation-item .item-body { flex: 1; min-width: 0; }
 
-.conversation-item:hover { background: var(--surface); border-top-color: var(--border); border-right-color: var(--border); border-bottom-color: var(--border); }
+.conversation-item:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .conversation-item.active {
-  background: var(--surface);
-  border-top-color: color-mix(in oklab, var(--accent) 45%, var(--border));
-  border-right-color: color-mix(in oklab, var(--accent) 45%, var(--border));
-  border-bottom-color: color-mix(in oklab, var(--accent) 45%, var(--border));
-  box-shadow: var(--shadow-md), 0 0 0 3px var(--accent-soft);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
-.conversation-item.active:not([data-status="pendiente"], [data-status="mediacion"]) { border-left-color: var(--accent); }
 
 .conversation-item .row-top {
   display: flex;
@@ -988,7 +1049,7 @@ input[type="search"] {
   flex-shrink: 0;
 }
 
-.conversation-item .buyer-name { font-weight: 600; letter-spacing: -0.005em; }
+.conversation-item .buyer-name { font-weight: 600; }
 .conversation-item .item-time { font-size: 0.72rem; color: var(--muted); white-space: nowrap; }
 
 .conversation-item .row-mid {
@@ -1113,45 +1174,31 @@ input[type="search"] {
   color: var(--muted);
   padding: 2rem;
   text-align: center;
-  gap: 0.9rem;
-  font-size: 0.95rem;
-  background:
-    radial-gradient(circle at 50% 42%, color-mix(in oklab, var(--accent) 10%, transparent), transparent 50%),
-    radial-gradient(color-mix(in oklab, var(--text) 7%, transparent) 1px, transparent 1px) 0 0 / 20px 20px;
+  gap: 0.5rem;
+  background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 55%);
 }
 
-.chat-empty-icon {
-  display: grid;
-  place-items: center;
-  width: 76px;
-  height: 76px;
-  font-size: 2rem;
-  border-radius: 24px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-}
+.chat-empty-icon { font-size: 2.25rem; opacity: 0.35; }
 
 .chat-open { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 
 .chat-header {
   display: flex;
   align-items: center;
-  gap: 0.85rem;
-  padding: 1rem 1.35rem;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
-  box-shadow: 0 1px 0 var(--sh-1);
-  position: relative;
-  z-index: 1;
 }
-.chat-header .avatar { width: 46px; height: 46px; font-size: 0.92rem; }
-.chat-header h2 { margin: 0; font-size: 1.12rem; font-weight: 600; letter-spacing: -0.015em; }
+.chat-header h2 { margin: 0; font-size: 1.05rem; }
 .chat-title-row { display: flex; align-items: center; gap: 0.4rem; }
 .chat-title-row .flag-btn { font-size: 1.15rem; }
 #chatWaitPill { margin-left: 0.15rem; }
 
-/* Envoltura de hilo + caja de respuesta: el borrador va siempre debajo del hilo. */
+/* Envoltura de hilo + panel de borrador: en pantallas angostas se apilan igual que
+   antes (el borrador debajo del hilo, ver media query de abajo); en pantallas más
+   anchas pasan a verse lado a lado (ver breakpoint ≥1180px) para no tener que bajar
+   el scroll del hilo para revisar/editar el borrador. */
 .chat-body {
   flex: 1;
   display: flex;
@@ -1160,28 +1207,28 @@ input[type="search"] {
   overflow: hidden;
 }
 
-/* Fondo del hilo: retícula de puntos muy tenue sobre --bg — da textura de "canvas
-   de conversación" y ayuda a que las burbujas (con su propia superficie) floten. */
-.chat-thread {
-  flex: 1;
-  overflow-y: auto;
-  padding: 1.25rem 1.5rem;
-  background-color: var(--bg);
-  background-image: radial-gradient(color-mix(in oklab, var(--text) 7%, transparent) 1px, transparent 1px);
-  background-size: 20px 20px;
-  min-height: 0;
-}
+.chat-thread { flex: 1; overflow-y: auto; padding: 1.1rem 1.25rem; background: var(--bg); min-height: 0; }
 
 .chat-draft-panel {
   flex-shrink: 0;
-  max-height: 32vh;
+  max-height: 45vh;
   overflow-y: auto;
   padding: 0.9rem 1.25rem;
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
 
-
+@media (min-width: 1180px) {
+  .chat-body { flex-direction: row; }
+  .chat-draft-panel {
+    width: 360px;
+    max-width: 42%;
+    flex-shrink: 0;
+    max-height: none;
+    border-top: none;
+    border-left: 1px solid var(--border);
+  }
+}
 
 /* Sugerencias del banco de respuestas dentro de la tarjeta de borrador — insertar
    una respuesta frecuente directo desde ahí en vez de ir a buscarla a la pestaña
@@ -1225,9 +1272,9 @@ input[type="search"] {
    conversación, así que no necesita tanto espacio como en una lista independiente. */
 .chat-draft-panel .draft-card {
   margin-bottom: 0;
-  border-color: color-mix(in oklab, var(--accent) 40%, var(--border));
-  box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-sm);
-  padding: 0.85rem 0.95rem;
+  box-shadow: none;
+  border-color: var(--accent);
+  padding: 0.75rem 0.9rem;
 }
 .chat-draft-panel .draft-card-header { padding-bottom: 0.5rem; margin-bottom: 0.5rem; }
 .chat-draft-panel .avatar { width: 30px; height: 30px; font-size: 0.72rem; }
@@ -1244,9 +1291,8 @@ input[type="search"] {
   gap: 0.35rem;
   padding: 0.2rem 0.6rem;
   border-radius: 999px;
-  font-size: 0.76rem;
-  font-weight: 650;
-  letter-spacing: 0.005em;
+  font-size: 0.78rem;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -1299,18 +1345,7 @@ input[type="search"] {
    interno que pasa a bloque, en vez del emoji corrido en la misma línea que el
    texto (que es como se ve el resto de bloques, ej. #chatEmpty). */
 .empty-state { color: var(--muted); text-align: center; margin-top: 2.75rem; padding: 0 1.5rem; line-height: 1.5; }
-.empty-state-icon {
-  display: grid;
-  place-items: center;
-  width: 60px;
-  height: 60px;
-  margin: 0 auto 0.85rem;
-  font-size: 1.6rem;
-  border-radius: 20px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
-}
+.empty-state-icon { display: block; font-size: 1.9rem; opacity: 0.4; margin-bottom: 0.5rem; }
 
 .modal-item { color: var(--muted); margin-top: 0.15rem; font-size: 0.9rem; }
 
@@ -1319,31 +1354,17 @@ input[type="search"] {
 
 .thread { display: flex; flex-direction: column; gap: 0.65rem; margin-top: 1rem; }
 
-/* Burbujas: cliente en superficie neutra a la izquierda, vendedor con tinte de
-   marca a la derecha — el color comunica "quién habla" sin teñir todo el hilo de
-   naranja/verde. La esquina "pegada" (4px) apunta hacia quien habla. */
 .msg {
-  padding: 0.7rem 0.95rem;
-  border-radius: 18px;
-  max-width: min(85%, 640px);
-  border: 1px solid var(--border);
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-md);
+  max-width: 85%;
   box-shadow: var(--shadow-sm);
-  line-height: 1.5;
+  line-height: 1.45;
 }
-.msg.cliente { background: var(--surface); align-self: flex-start; border-bottom-left-radius: 5px; }
-.msg.vendedor {
-  background: color-mix(in oklab, var(--accent) 13%, var(--surface));
-  border-color: color-mix(in oklab, var(--accent) 26%, transparent);
-  align-self: flex-end;
-  border-bottom-right-radius: 5px;
-}
-.msg.mediador {
-  background: var(--mediator-bg);
-  border: 1px dashed color-mix(in oklab, var(--refactura) 35%, transparent);
-  align-self: center;
-  max-width: 100%;
-}
-.msg .meta { font-size: 0.72rem; font-weight: 550; color: var(--muted); margin-bottom: 0.3rem; }
+.msg.cliente { background: var(--pending-bg); align-self: flex-start; border-bottom-left-radius: 4px; }
+.msg.vendedor { background: var(--answered-bg); align-self: flex-end; border-bottom-right-radius: 4px; }
+.msg.mediador { background: var(--mediator-bg); align-self: center; max-width: 100%; }
+.msg .meta { font-size: 0.72rem; color: var(--muted); margin-bottom: 0.25rem; }
 
 /* Tamaño fijo (no max-width/max-height) a propósito: el ancho/alto real de la
    imagen del cliente se conoce hasta que carga, y con un tamaño fijo + object-fit
@@ -1431,10 +1452,10 @@ input[type="search"] {
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   overflow: hidden;
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md);
 }
 
 .live-now {
@@ -1571,11 +1592,11 @@ input[type="search"] {
   padding: 0.7rem 0.8rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.2s var(--ease-out), box-shadow 0.2s ease, border-color 0.2s ease;
+  border-radius: var(--radius-md);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  animation: chart-stat-in 0.4s ease both;
 }
-.chart-stat-tile:hover { box-shadow: var(--shadow-md); border-color: var(--border-strong); }
+.chart-stat-tile:hover { transform: translateY(-1px); box-shadow: var(--shadow-sm); border-color: var(--muted); }
 .chart-stat-tile:nth-child(1) { animation-delay: 0ms; }
 .chart-stat-tile:nth-child(2) { animation-delay: 60ms; }
 .chart-stat-tile:nth-child(3) { animation-delay: 120ms; }
@@ -1665,8 +1686,8 @@ input[type="search"] {
   stroke-linecap: round;
   transition: opacity 0.15s ease, stroke-width 0.15s ease;
 }
-.chart-series-area { pointer-events: none; }
-@keyframes chart-area-in { from { opacity: 0; } }
+.chart-series-area { pointer-events: none; opacity: 0; animation: chart-area-in 0.6s ease forwards; animation-delay: 0.1s; }
+@keyframes chart-area-in { to { opacity: 1; } }
 .chart-series-dot { stroke: var(--chart-surface); stroke-width: 2; transition: opacity 0.15s ease; }
 .chart-hover-dot { stroke: var(--chart-surface); stroke-width: 2; pointer-events: none; }
 
@@ -1722,10 +1743,18 @@ input[type="search"] {
   .chart-stats { grid-template-columns: 1fr; }
 }
 
-/* Las animaciones de entrada de la gráfica (tarjetas, área bajo la curva) viven en
-   la sección "Movimiento" al final, solo con prefers-reduced-motion: no-preference;
-   el estado base ya es el final (visible), así que sin animación no queda nada
-   oculto. El dibujado de la línea lo controla animateChartLines() en app.js. */
+/* La regla global de prefers-reduced-motion (ver arriba en este archivo) ya
+   anula la DURACIÓN de cualquier animation/transition — pero no toca
+   animation-delay, así que sin esto las tarjetas de resumen y el área bajo la
+   curva quedarían invisibles durante el delay y luego "aparecerían de golpe".
+   El dibujado de la línea (stroke-dashoffset) ni siquiera arranca con
+   reduced-motion — ver animateChartLines() en app.js. */
+@media (prefers-reduced-motion: reduce) {
+  .chart-stat-tile,
+  .chart-series-area {
+    animation-delay: 0ms !important;
+  }
+}
 
 .log-filters {
   display: flex;
@@ -1752,8 +1781,7 @@ input[type="search"] {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: color-mix(in oklab, var(--surface-2) 85%, transparent);
-  backdrop-filter: blur(10px);
+  background: var(--surface-2);
   padding: 0.45rem 1.25rem;
   font-size: 0.72rem;
   font-weight: 700;
@@ -1765,14 +1793,13 @@ input[type="search"] {
 
 .log-entry {
   display: flex;
-  gap: 0.8rem;
+  gap: 0.75rem;
   align-items: flex-start;
-  padding: 0.85rem 1.35rem;
+  padding: 0.8rem 1.25rem;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
-  transition: background 0.15s ease;
 }
-.log-entry:hover { background: var(--surface-2); }
+.log-entry:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 .log-body { flex: 1; min-width: 0; }
 .log-line { font-size: 0.92rem; }
 .log-meta { color: var(--muted); font-size: 0.78rem; margin-top: 0.15rem; }
@@ -1806,10 +1833,9 @@ input[type="search"] {
 .shortcuts-list { display: flex; flex-direction: column; gap: 0.55rem; margin: 0; }
 .shortcuts-list > div { display: flex; align-items: baseline; gap: 0.85rem; }
 .shortcuts-list dt {
-  font-family: var(--font-mono);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   background: var(--surface-2);
-  border: 1px solid var(--border-strong);
-  border-bottom-width: 2px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 0.1rem 0.5rem;
   font-size: 0.8rem;
@@ -1838,404 +1864,28 @@ input[type="search"] {
   .chat-panel { min-height: 45vh; }
 }
 
+@media (max-width: 760px) {
+  .header-top {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto;
+    row-gap: 0.55rem;
+    padding: 0.65rem 1rem;
+  }
+  .brand, .view-switch, .header-top-actions { justify-self: stretch; }
+  .view-switch { width: 100%; overflow-x: auto; }
+  .header-top-actions { justify-content: flex-end; }
+  .header-actions { padding: 0.5rem 1rem; }
+
+  h1 {
+    font-size: 1rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 560px) {
   .draft-actions { flex-direction: column; align-items: stretch; }
   .draft-actions-secondary { justify-content: flex-end; }
   .lightbox-overlay { padding: 1rem; }
-}
-
-/* ============ Barra lateral (navegación + filtros + sincronizar + cuenta) ============
-   Siempre oscura, en ambos temas: color-scheme: dark hace que todos los tokens
-   light-dark() se resuelvan a su versión oscura SOLO dentro de la barra (Modern Web
-   Guidance: tema por componente). accent-color/scrollbar-color se heredan ya
-   resueltos desde :root, por eso se vuelven a declarar aquí. */
-.app-rail {
-  color-scheme: dark;
-  accent-color: var(--accent);
-  scrollbar-color: var(--scrollbar-thumb) transparent;
-  view-transition-name: app-rail;
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 1.1rem 0.8rem 0.9rem;
-  color: var(--text);
-  background:
-    radial-gradient(420px 260px at 0% 0%, rgb(52 168 107 / 0.22), transparent 70%),
-    linear-gradient(180deg, #10241a, #0a1510);
-  border-right: 1px solid rgb(255 255 255 / 0.06);
-}
-
-.app-rail .brand { gap: 0.7rem; padding: 0.1rem 0.45rem 0.4rem; }
-.app-rail h1 { display: flex; flex-direction: column; line-height: 1.15; }
-.brand-title { font-size: 1.08rem; font-weight: 700; color: #fff; }
-.brand-sub { font-family: var(--font-sans); font-size: 0.72rem; font-weight: 500; color: var(--muted); letter-spacing: 0; }
-
-.app-rail .view-switch {
-  flex-direction: column;
-  gap: 2px;
-  padding: 0;
-  background: none;
-  border: none;
-  box-shadow: none;
-}
-.app-rail .view-tab {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  width: 100%;
-  padding: 0.6rem 0.75rem;
-  border-radius: 10px;
-  text-align: left;
-  font-size: 0.92rem;
-  font-weight: 550;
-  color: var(--muted);
-}
-.view-tab-icon { width: 1.25rem; text-align: center; font-size: 1rem; }
-.app-rail .view-tab:hover:not([aria-selected="true"]) { background: rgb(255 255 255 / 0.05); color: var(--text); }
-.app-rail .view-tab[aria-selected="true"] {
-  background: rgb(255 255 255 / 0.09);
-  color: #fff;
-  box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px rgb(255 255 255 / 0.05);
-}
-
-.rail-label {
-  margin: 0.85rem 0.75rem 0.35rem;
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.09em;
-  color: var(--muted);
-}
-.rail-filters .rail-label:first-child { margin-top: 0; }
-.rail-filters .status-counts { flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 2px; }
-
-/* Cada filtro es un renglón de menú: ícono de color + nombre a la izquierda, contador
-   a la derecha. El color de estado queda en el ícono y en el contador (cuando hay
-   algo que atender), no en todo el renglón — así se lee como navegación. */
-.app-rail .status-counts .badge {
-  width: 100%;
-  justify-content: space-between;
-  gap: 0.6rem;
-  min-height: 38px;
-  padding: 0.45rem 0.6rem 0.45rem 0.75rem;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text);
-  font-size: 0.88rem;
-  font-weight: 550;
-}
-.app-rail .badge::before { display: none; }
-.app-rail .status-counts .badge:hover { background: rgb(255 255 255 / 0.05); border-color: transparent; }
-.app-rail .status-counts .badge[aria-selected="true"] {
-  background: rgb(255 255 255 / 0.09);
-  border-color: transparent;
-  box-shadow: inset 3px 0 0 var(--accent);
-  color: #fff;
-}
-.chip-label { display: inline-flex; align-items: center; gap: 0.6rem; min-width: 0; }
-.chip-icon { width: 1.25rem; text-align: center; }
-.chip-count {
-  min-width: 1.75rem;
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  background: rgb(255 255 255 / 0.07);
-  color: var(--muted);
-  font-size: 0.76rem;
-  font-weight: 700;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-.badge.pendiente .chip-icon { color: var(--pending); }
-.badge.mediacion .chip-icon { color: var(--mediation); }
-.badge.respondido .chip-icon { color: var(--answered); }
-.badge.pendiente .chip-count { background: var(--pending); color: #1a0d03; }
-.badge.mediacion .chip-count { background: var(--mediation); color: #1f0707; }
-.badge.refactura .chip-count { background: var(--refactura-bg); color: var(--refactura); }
-.badge.envio_acordado .chip-count { background: var(--acordado-bg); color: var(--acordado); }
-
-.rail-sync {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  padding: 0.75rem;
-  border-radius: 14px;
-  background: rgb(255 255 255 / 0.04);
-  border: 1px solid rgb(255 255 255 / 0.06);
-}
-.rail-sync #syncBtn { width: 100%; min-height: 40px; }
-.rail-sync .sync-status { flex-wrap: wrap; justify-content: center; }
-.rail-sync .sync-info { background: none; border: none; padding: 0; font-size: 0.76rem; white-space: normal; text-align: center; }
-.btn-ghost {
-  width: 100%;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 550;
-  cursor: pointer;
-}
-.btn-ghost:hover:not(:disabled) { color: var(--text); border-color: var(--border-strong); background: rgb(255 255 255 / 0.04); }
-.btn-ghost:disabled { opacity: 0.6; cursor: default; }
-
-.rail-footer {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.75rem 0.25rem 0;
-  border-top: 1px solid var(--border);
-}
-.rail-footer .account-menu-wrap { margin-right: auto; }
-.rail-footer .account-menu-wrap .avatar { width: 34px; height: 34px; font-size: 0.76rem; }
-
-/* ============ Ficha del pedido (arriba del hilo) ============
-   Franja fija entre el encabezado del chat y el hilo: no se va con el scroll, así
-   que el contexto de la compra está a la vista mientras se lee y se contesta. */
-.order-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  padding: 0.75rem 1.35rem 0.85rem;
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--border);
-}
-.order-card:empty { display: none; }
-.order-product { display: flex; align-items: flex-start; gap: 0.55rem; min-width: 0; }
-.order-product-icon {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border-radius: 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  font-size: 0.9rem;
-}
-.order-product-title { font-weight: 600; font-size: 0.92rem; line-height: 1.35; padding-top: 0.2rem; min-width: 0; }
-.order-product-title .ml-link { white-space: normal; color: var(--text); }
-.order-product-title .ml-link:hover { color: var(--accent); }
-.order-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1.4rem; padding-left: calc(28px + 0.55rem); }
-.order-field { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; }
-.order-field-label {
-  color: var(--muted);
-  font-size: 0.68rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.order-field-value { display: inline-flex; align-items: center; gap: 0.3rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.order-copy {
-  min-height: 24px;
-  min-width: 24px;
-  padding: 0 0.3rem;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1;
-  cursor: pointer;
-}
-.order-copy:hover { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 45%, var(--border)); }
-.order-ml-link {
-  margin-left: auto;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--accent);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.order-ml-link:hover { text-decoration: underline; }
-
-/* ============ Hilo: separadores de día y mensajes sin responder ============ */
-.thread-divider {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  margin: 0.4rem 0 0.1rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: var(--muted);
-}
-.thread-divider::before,
-.thread-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-.thread-divider span {
-  padding: 0.2rem 0.7rem;
-  border-radius: 999px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-.thread-new { color: var(--pending); }
-.thread-new::before,
-.thread-new::after { background: color-mix(in oklab, var(--pending) 40%, transparent); }
-.thread-new span { background: var(--pending-bg); border-color: color-mix(in oklab, var(--pending) 30%, transparent); }
-
-.msg .meta { display: flex; align-items: baseline; gap: 0.5rem; }
-.msg .meta time { font-variant-numeric: tabular-nums; }
-.meta-who { font-weight: 700; }
-/* Lo que falta contestar: borde naranja de "pendiente", además del separador
-   "Sin responder" de arriba (forma + texto, no solo color). */
-.msg.cliente.msg-new {
-  border-color: color-mix(in oklab, var(--pending) 45%, var(--border));
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--pending) 10%, transparent), var(--shadow-sm);
-}
-
-@media (max-width: 760px) {
-  .order-fields { padding-left: 0; }
-  .order-ml-link { margin-left: 0; }
-}
-
-/* ============ Caja de respuesta (borrador de la IA) ============
-   Debajo del hilo, a todo lo ancho, como el cuadro de escribir de una app de
-   mensajería: el ojo baja del último mensaje del cliente directo a la respuesta.
-   Encabezado compacto con cliente/pedido/tiempo, el texto sugerido en una caja con
-   anillo de marca (se lee como "esto es lo que vas a enviar"), y una barra de
-   acciones con Publicar a la derecha. Mismo HTML de siempre (draftCardHtml). */
-.chat-draft-panel {
-  position: relative;
-  z-index: 1;
-  /* A pedido de Getzemany (2026-12-12, caso real con captura): con 52vh este panel
-     se comía la mayor parte del alto del chat y casi no dejaba ver la conversación
-     con el cliente arriba — se baja a 32vh para que el hilo (lo prioritario para
-     leer) tenga siempre la mayoría del espacio; el borrador sigue con scroll
-     propio (overflow-y: auto, heredado de la regla de arriba) si no alcanza. */
-  max-height: 32vh;
-  padding: 0.85rem 1.35rem 1.1rem;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  box-shadow: 0 -10px 28px -18px var(--sh-2);
-}
-.chat-draft-panel .draft-card {
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-/* En el chat, cliente/pedido/tiempo ya están en el encabezado y en la ficha del
-   pedido — repetirlos aquí solo le quitaba alto al hilo. (En otras vistas donde se
-   use draftCardHtml el encabezado sí se muestra.) */
-.chat-draft-panel .draft-card-header { display: none; }
-.chat-draft-panel .avatar { width: 28px; height: 28px; font-size: 0.68rem; }
-.chat-draft-panel .draft-card-title-row { align-items: center; }
-.chat-draft-panel .draft-card-title-row strong { font-size: 0.9rem; }
-.chat-draft-panel .draft-subtitle { font-size: 0.78rem; margin-top: 0; }
-.chat-draft-panel .draft-time {
-  padding: 0.1rem 0.5rem;
-  border-radius: 999px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-weight: 600;
-}
-
-.chat-draft-panel .draft-suggestion {
-  padding: 0.8rem 1rem 0.6rem;
-  border: 1.5px solid color-mix(in oklab, var(--accent) 45%, var(--border));
-  border-radius: 16px;
-  background: color-mix(in oklab, var(--accent) 4%, var(--surface));
-  box-shadow: 0 0 0 4px var(--accent-soft);
-}
-.chat-draft-panel .draft-label {
-  padding: 0.15rem 0.55rem;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  font-size: 0.68rem;
-}
-.chat-draft-panel .draft-suggestion-head { margin-bottom: 0.5rem; }
-.chat-draft-panel .draft-text { font-size: 0.98rem; line-height: 1.6; }
-.chat-draft-panel .draft-edit-textarea { font-size: 0.98rem; box-shadow: none; border-color: var(--field-border); }
-.chat-draft-panel .draft-charcount { margin-top: 0.35rem; font-variant-numeric: tabular-nums; }
-
-.chat-draft-panel .draft-actions { margin-top: 0.8rem; gap: 0.6rem; }
-.chat-draft-panel .draft-actions-secondary { gap: 0.4rem; }
-.chat-draft-panel .draft-actions .btn-secondary {
-  min-height: 36px;
-  padding: 0.4rem 0.8rem;
-  border-radius: 10px;
-  font-size: 0.84rem;
-  box-shadow: none;
-}
-.chat-draft-panel .draft-actions .btn-primary {
-  min-height: 40px;
-  padding: 0.55rem 1.3rem;
-  border-radius: 10px;
-  font-size: 0.92rem;
-}
-.chat-draft-panel .attachment-chip { min-height: 36px; }
-
-/* Pantallas angostas (media ventana, laptop chica): la barra lateral se vuelve una
-   franja superior compacta que envuelve, y la página vuelve a desplazarse entera. */
-@media (max-width: 980px) {
-  body { display: flex; flex-direction: column; height: auto; min-height: 100dvh; overflow: visible; }
-  main { overflow: visible; }
-  .app-rail { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; padding: 0.65rem 1rem; overflow: visible; border-right: none; }
-  .brand-sub, .rail-label { display: none; }
-  .app-rail .view-switch { flex-direction: row; }
-  .app-rail .view-tab { width: auto; padding: 0.45rem 0.7rem; }
-  .rail-filters { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-  .rail-filters .status-counts { flex-direction: row; flex-wrap: wrap; }
-  .app-rail .status-counts .badge { width: auto; min-height: 32px; }
-  .rail-sync { margin: 0; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 0; background: none; border: none; }
-  .rail-sync #syncBtn, .btn-ghost { width: auto; }
-  .rail-footer { margin-left: auto; padding: 0; border-top: none; }
-  .account-menu { bottom: auto; left: auto; top: calc(100% + 8px); right: 0; }
-}
-
-/* ============ Movimiento ============
-   Todo lo que DESPLAZA o ESCALA algo vive aquí, solo para quien no pidió reducir
-   movimiento (Modern Web Guidance: opt-in con no-preference en vez de anular todo
-   globalmente). Los estados base de arriba ya son el estado final, así que con
-   reduced-motion nada queda oculto ni a medio camino. */
-@media (prefers-reduced-motion: no-preference) {
-  .popover { animation: pop-in 0.18s var(--ease-out); }
-  .confirm-box { animation: pop-in 0.22s var(--ease-out); }
-  .lightbox-img { animation: pop-in 0.22s var(--ease-out); }
-  .toast { animation: toast-in 0.28s var(--ease-out); }
-
-  .chart-stat-tile { animation: chart-stat-in 0.45s var(--ease-out) both; }
-  .chart-stat-tile:hover { transform: translateY(-2px); }
-  .chart-series-area { animation: chart-area-in 0.6s ease 0.1s both; }
-
-  button#syncBtn:hover:not(:disabled),
-  .btn-primary:hover:not(:disabled) { transform: translateY(-1px); }
-  button#syncBtn:active:not(:disabled),
-  .btn-primary:active:not(:disabled),
-  .icon-btn:active { transform: translateY(1px); }
-  button#syncBtn, .btn-primary, .icon-btn {
-    transition: background 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease, transform 0.15s var(--ease-out);
-  }
-
-  /* Cambio de vista (Mensajes / Bitácora / Banco, ver switchView() en app.js):
-     el contenido hace un fundido con un leve desplazamiento y la píldora de la
-     pestaña activa se desliza a su nueva posición. La barra lateral tiene su propio
-     view-transition-name para quedarse quieto en vez de parpadear con el resto. */
-  ::view-transition-old(root) { animation: vt-fade-out 0.14s ease both; }
-  ::view-transition-new(root) { animation: vt-fade-in 0.26s var(--ease-out) both; }
-  ::view-transition-group(active-tab) { animation-duration: 0.32s; animation-timing-function: var(--ease-out); }
-}
-
-@keyframes vt-fade-out { to { opacity: 0; } }
-@keyframes vt-fade-in { from { opacity: 0; transform: translateY(6px); } }
-
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
-}
-
-/* Modo de colores forzados (Alto contraste de Windows): las sombras y degradados
-   desaparecen, así que los límites de tarjetas y la pestaña/conversación activa se
-   marcan con bordes de color del sistema. */
-@media (forced-colors: active) {
-  .view-tab[aria-selected="true"],
-  .conversation-item.active,
-  .status-counts .badge[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .chat-layout, .log-view, .msg, .draft-card, .confirm-box, .popover { border: 1px solid CanvasText; }
 }
