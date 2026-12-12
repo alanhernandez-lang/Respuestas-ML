@@ -1889,3 +1889,124 @@ input[type="search"] {
   .draft-actions-secondary { justify-content: flex-end; }
   .lightbox-overlay { padding: 1rem; }
 }
+
+/* ============ Barra superior: botones y filtros ============
+   Más compacta (los filtros caben en un solo renglón en vez de partirse en dos)
+   para no quitarle alto a la conversación. Pestañas y filtros como controles
+   segmentados: la opción activa es una "tarjeta" clara dentro de un riel gris, en
+   lugar de una píldora verde grande; el color de cada estado queda en su ícono y
+   en el contador. Todo va acotado a `header` para no tocar el resto de la app. */
+header .header-top { padding-top: 0.45rem; padding-bottom: 0.45rem; }
+header .brand-mark { width: 30px; height: 30px; font-size: 0.72rem; }
+header h1 { font-size: 1rem; }
+
+header .view-switch {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+header .view-tab {
+  padding: 0.32rem 0.9rem;
+  border-radius: 7px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  min-height: 30px;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+header .view-tab[aria-selected="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border);
+}
+
+header .header-top-actions { gap: 0.25rem; }
+header .header-top-actions .icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.95rem;
+}
+header .header-top-actions .icon-btn:hover { background: var(--surface-2); border-color: var(--border); }
+header .account-menu-wrap .avatar { width: 30px; height: 30px; }
+
+header .header-actions { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+header .header-actions-inner { gap: 0.75rem; }
+header .sync-group { gap: 0.6rem; flex-wrap: nowrap; }
+header button#syncBtn {
+  min-height: 32px;
+  padding: 0.3rem 0.85rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+header .sync-info {
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: 0.78rem;
+}
+header #regenPendingBtn {
+  min-height: 32px;
+  padding: 0.3rem 0.8rem;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+header .header-filters { gap: 0.5rem; }
+header .status-counts {
+  flex-wrap: nowrap;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+header .status-counts .badge {
+  gap: 0.4rem;
+  min-height: 28px;
+  padding: 0.2rem 0.45rem 0.2rem 0.6rem;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  transition: background 0.15s ease, box-shadow 0.15s ease;
+}
+header .status-counts .badge::before { display: none; }
+header .status-counts .badge:hover { transform: none; background: color-mix(in srgb, var(--surface) 70%, transparent); }
+header .status-counts .badge[aria-selected="true"] {
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 1px var(--border);
+}
+header .status-counts .badge.all { background: transparent; }
+header .status-counts .badge.all[aria-selected="true"] { background: var(--surface); }
+
+.chip-icon { font-size: 0.8rem; line-height: 1; }
+.badge.pendiente .chip-icon { color: var(--pending); }
+.badge.mediacion .chip-icon { color: var(--mediation); }
+.badge.respondido .chip-icon { color: var(--answered); }
+.chip-count {
+  min-width: 1.6rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.badge.pendiente .chip-count { background: var(--pending-bg); color: var(--pending); }
+.badge.mediacion .chip-count { background: var(--mediation-bg); color: var(--mediation); }
+.badge.respondido .chip-count { background: var(--answered-bg); color: var(--answered); }
+.badge.refactura .chip-count { background: var(--refactura-bg); color: var(--refactura); }
+.badge.envio_acordado .chip-count { background: var(--acordado-bg); color: var(--acordado); }
+
+header .chip-divider { height: 22px; }
+/* El glifo ⌨ se dibuja muy chico en la mayoría de las fuentes del sistema. */
+header #shortcutsBtn { font-size: 1.2rem; }

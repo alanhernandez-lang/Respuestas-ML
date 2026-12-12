@@ -1559,10 +1559,13 @@ function statusCountsHtml(records) {
   const chip = (status, cls, label) => `
     <button class="badge ${cls}" aria-selected="${state.statusFilter === status}" data-status="${status}">${label}</button>
   `;
-  return chip('', 'all', `Todas (${records.length})`)
-    + chip('pendiente', 'pendiente', `${STATUS_ICON.pendiente} ${counts.pendiente} pendiente${counts.pendiente === 1 ? '' : 's'}`)
-    + chip('mediacion', 'mediacion', `${STATUS_ICON.mediacion} ${counts.mediacion} mediaci${counts.mediacion === 1 ? 'ón' : 'ones'}`)
-    + chip('respondido', 'respondido', `${STATUS_ICON.respondido} ${counts.respondido} respondido${counts.respondido === 1 ? '' : 's'}`);
+  // Nombre y número en spans separados: el número va en su propia "pastilla" con el
+  // color del estado (ver .chip-count en style.css), así se leen alineados.
+  const lbl = (icon, text, n) => `${icon ? `<span class="chip-icon" aria-hidden="true">${icon}</span>` : ''}<span class="chip-text">${text}</span><span class="chip-count">${n}</span>`;
+  return chip('', 'all', lbl('', 'Todas', records.length))
+    + chip('pendiente', 'pendiente', lbl(STATUS_ICON.pendiente, 'Pendientes', counts.pendiente))
+    + chip('mediacion', 'mediacion', lbl(STATUS_ICON.mediacion, 'Mediación', counts.mediacion))
+    + chip('respondido', 'respondido', lbl(STATUS_ICON.respondido, 'Respondidos', counts.respondido));
 }
 
 // Filtro aparte de "categoría" (refacturas / envíos acordados) — no reemplaza al de
@@ -1595,8 +1598,8 @@ function categoryCountsHtml(records) {
   const chip = (cat, label) => `
     <button class="badge ${cat}" aria-selected="${state.categoryFilter === cat}" data-category="${cat}">${label}</button>
   `;
-  return chip('refactura', `🧾 ${refacturas} refactura${refacturas === 1 ? '' : 's'}`)
-    + chip('envio_acordado', `📦 ${envios} acordado${envios === 1 ? '' : 's'}`);
+  return chip('refactura', `<span class="chip-icon" aria-hidden="true">🧾</span><span class="chip-text">Refacturas</span><span class="chip-count">${refacturas}</span>`)
+    + chip('envio_acordado', `<span class="chip-icon" aria-hidden="true">📦</span><span class="chip-text">Acordados</span><span class="chip-count">${envios}</span>`);
 }
 
 function timeAgo(iso) {
@@ -1674,11 +1677,15 @@ function fmtSyncShort(iso) {
 // el title.
 function setSyncInfo(syncedAt, warningText) {
   if (syncedAt) {
-    el.syncInfo.textContent = `🕒 Última sincronización: ${fmtSyncShort(syncedAt)}`;
-    el.syncInfo.title = fmtDate(syncedAt);
+    // Solo la hora a la vista (para que los filtros quepan en un renglón); el texto
+    // completo queda en el title y en aria-label para quien lo necesite.
+    el.syncInfo.textContent = `🕒 ${fmtSyncShort(syncedAt)}`;
+    el.syncInfo.title = `Última sincronización: ${fmtDate(syncedAt)}`;
+    el.syncInfo.setAttribute('aria-label', `Última sincronización: ${fmtSyncShort(syncedAt)}`);
   } else {
     el.syncInfo.textContent = 'Aún no se ha sincronizado';
     el.syncInfo.title = '';
+    el.syncInfo.removeAttribute('aria-label');
   }
   el.syncWarning.hidden = !warningText;
   el.syncWarning.textContent = warningText ? `⚠ ${warningText}` : '';
