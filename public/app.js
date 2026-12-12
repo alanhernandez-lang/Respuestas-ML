@@ -651,6 +651,9 @@ async function refreshBank() {
     const data = await res.json();
     state.bank = data.bank || [];
     renderBank();
+    // Las "Respuestas frecuentes" del borrador abierto salen de este banco: si
+    // llega después de pintar el chat (al arrancar), se repinta para mostrarlas.
+    if (state.selectedPackId) renderChatPanel();
   } catch {
     showToast('No se pudo cargar el banco de respuestas');
   }
@@ -1716,6 +1719,13 @@ function saleInfoHtml(r) {
   return bits.join(' ');
 }
 
+// Solo la hora (12:34 p.m.) — para las burbujas del hilo, donde el día lo da el
+// separador de fecha.
+function fmtClock(iso) {
+  if (!iso) return '—';
+  return new Date(iso).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' });
+}
+
 function fmtTime(iso) {
   if (!iso) return '';
   return new Date(iso).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' });
@@ -1836,10 +1846,10 @@ function render() {
       // necesitan revisar y publicar, de los que de verdad requieren escribir algo.
       const draftFlagBadge = r.status === 'pendiente' && r.draftAnswer
         ? (r.draftAnswer.error
-          ? ' <span class="badge draft-error" title="El borrador de IA falló para esta conversación">⚠ borrador con error</span>'
+          ? ' <span class="badge draft-error" title="El borrador de IA falló para esta conversación">⚠ error</span>'
           : (r.draftAnswer.flags && r.draftAnswer.flags.length
-            ? ' <span class="badge draft-error" title="El borrador incluye un teléfono o link que no está en ninguna plantilla aprobada — revísalo antes de publicar">⚠ revisar dato sospechoso</span>'
-            : ' <span class="badge draft-ready" title="Ya hay un borrador de IA listo para revisar y publicar">✨ listo para revisar</span>'))
+            ? ' <span class="badge draft-error" title="El borrador incluye un teléfono o link que no está en ninguna plantilla aprobada — revísalo antes de publicar">⚠ revisar dato</span>'
+            : ' <span class="badge draft-ready" title="Ya hay un borrador de IA listo para revisar y publicar">✨ listo</span>'))
         : '';
       const unreadHtml = r.unreadCount > 1
         ? `<span class="unread-pill" title="Mensajes nuevos sin leer en Mercado Libre">${r.unreadCount} sin leer</span>`
@@ -1851,7 +1861,7 @@ function render() {
         ${avatarHtml(r.buyerName)}
         <div class="item-body">
           <div class="row-top">
-            <span class="buyer-name">${escapeHtml(r.buyerName)}</span>
+            <span class="buyer-name" title="${escapeHtml(r.buyerName)}">${escapeHtml(r.buyerName)}</span>
             <div class="row-top-right">
               ${rightTimeHtml}
               <button type="button" class="flag-btn${isFlagged ? ' flagged' : ''}" aria-pressed="${isFlagged}" aria-label="${isFlagged ? 'Quitar de seguimiento' : 'Marcar para seguimiento'}" title="Marcar para seguimiento (f)">${isFlagged ? '★' : '☆'}</button>
@@ -2041,6 +2051,8 @@ function draftCardHtml(r) {
         <div class="draft-charcount ${overLimit ? 'char-count-over' : 'char-count'}">${len}/350${overLimit ? ' ⚠ excede el límite de ML' : ''}</div>
       </div>
 
+      ${isEditing || state.bankPickerOpenFor === r.packId ? '' : quickBankHtml(r)}
+
       <div class="draft-actions">
         ${isEditing ? `
           <div class="draft-actions-secondary">
@@ -2062,6 +2074,22 @@ function draftCardHtml(r) {
       </div>
 
       ${bankPickerHtml(r)}
+    </div>
+  `;
+}
+
+// Hasta 3 respuestas del banco relacionadas con la última pregunta del cliente,
+// como botones directo en el borrador (sin abrir "📚 Banco"). Solo se muestran las
+// que sí coinciden con la pregunta; si ninguna coincide, no se muestra nada. Usan
+// el mismo botón .useBankBtn del selector completo: insertan el texto en modo
+// edición para revisarlo antes de publicar.
+function quickBankHtml(r) {
+  const matches = suggestBankEntries(r, state.bank, 3).filter((s) => s.matched);
+  if (!matches.length) return '';
+  return `
+    <div class="quick-bank">
+      <span class="quick-bank-label">Respuestas frecuentes:</span>
+      ${matches.map((s) => `<button type="button" class="quick-bank-item useBankBtn" data-pack="${r.packId}" data-text="${escapeHtml(s.text)}" title="${escapeHtml(s.text)}">${escapeHtml(s.text)}</button>`).join('')}
     </div>
   `;
 }
@@ -2420,7 +2448,10 @@ function renderChatPanel() {
   el.chatAvatar.innerHTML = avatarHtml(r.buyerName);
   el.chatTitle.textContent = r.buyerName;
   const chatSaleInfo = saleInfoHtml(r);
-  el.chatItem.innerHTML = `Pedido ${escapeHtml(r.orderId || '—')} · ${itemTitlesHtml(r)}${chatSaleInfo ? ` · ${chatSaleInfo}` : ''}`;
+  const orderLinkHtml = r.orderUrl
+    ? ` · <a class="ml-link order-link" href="${escapeHtml(r.orderUrl)}" target="_blank" rel="noopener" title="Abrir esta venta en Mercado Libre">Ver venta en ML ↗</a>`
+    : '';
+  el.chatItem.innerHTML = `Pedido ${escapeHtml(r.orderId || '—')} · ${itemTitlesHtml(r)}${chatSaleInfo ? ` · ${chatSaleInfo}` : ''}${orderLinkHtml}`;
 
   const isFlagged = state.flags.has(r.packId);
   el.chatFlagBtn.textContent = isFlagged ? '★' : '☆';
@@ -2445,7 +2476,14 @@ function renderChatPanel() {
   }
 
   const ATTACHMENT_PLACEHOLDER_TEXTS = ['[imagen adjunta]', '[PDF adjunto]', '[imagen y PDF adjuntos]'];
-  const messagesHtml = r.messages.map((m) => {
+  // Mensajes del cliente posteriores a la última respuesta del vendedor = lo que
+  // falta contestar. Solo se marcan mientras la conversación sigue pendiente.
+  let lastSellerIndex = -1;
+  r.messages.forEach((m, i) => { if (m.sender === 'vendedor') lastSellerIndex = i; });
+  const markNew = r.status === 'pendiente';
+  let prevDay = null;
+  let newDividerShown = false;
+  const messagesHtml = r.messages.map((m, i) => {
     const hasRealText = m.text && !ATTACHMENT_PLACEHOLDER_TEXTS.includes(m.text);
     const attachmentsHtml = (m.attachments || []).map((a) => {
       const src = `/api/attachments/${encodeURIComponent(a.filename)}?siteId=${encodeURIComponent(a.siteId || '')}`;
@@ -2455,9 +2493,22 @@ function renderChatPanel() {
       }
       return `<a class="msg-image-link" href="${src}" target="_blank" rel="noopener"><img class="msg-image" src="${src}" alt="Imagen adjunta del cliente" loading="lazy" /></a>`;
     }).join('');
+    // Separador de día (Hoy / Ayer / fecha) cuando cambia la fecha; así cada burbuja
+    // solo lleva la hora (la fecha completa queda en el title).
+    const day = m.date ? new Date(m.date).toDateString() : null;
+    const dayHtml = day && day !== prevDay
+      ? `<div class="thread-divider"><span>${escapeHtml(dayLabel(m.date))}</span></div>`
+      : '';
+    if (day) prevDay = day;
+    const isNew = markNew && m.sender === 'cliente' && i > lastSellerIndex;
+    const newHtml = isNew && !newDividerShown
+      ? '<div class="thread-divider thread-new"><span>Sin responder</span></div>'
+      : '';
+    if (isNew) newDividerShown = true;
     return `
-      <div class="msg ${m.sender}">
-        <div class="meta">${m.sender === 'cliente' ? 'Cliente' : 'Vendedor'} · ${fmtDate(m.date)}</div>
+      ${dayHtml}${newHtml}
+      <div class="msg ${m.sender}${isNew ? ' msg-new' : ''}">
+        <div class="meta">${m.sender === 'cliente' ? 'Cliente' : 'Vendedor'} · <time datetime="${escapeHtml(m.date || '')}" title="${escapeHtml(fmtDate(m.date))}">${fmtClock(m.date)}</time></div>
         ${hasRealText ? `<div>${escapeHtml(m.text)}</div>` : ''}
         ${attachmentsHtml}
       </div>

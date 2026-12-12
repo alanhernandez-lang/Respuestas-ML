@@ -2069,3 +2069,86 @@ header #shortcutsBtn { font-size: 1.2rem; }
 .chat-draft-panel .draft-actions button { padding: 0.32rem 0.65rem; font-size: 0.8rem; min-height: 30px; }
 .chat-draft-panel .draft-actions .btn-primary { padding: 0.4rem 1rem; font-size: 0.88rem; }
 .chat-draft-panel .draft-edit-textarea { background: var(--surface); }
+
+/* ============ Lista de conversaciones más compacta ============
+   Nombre en una sola línea (con "…"; el nombre completo en el title), etiquetas
+   más chicas en un solo renglón y avatar/espaciado menores: caben más
+   conversaciones en pantalla sin hacer scroll. */
+.conversation-item { padding: 0.55rem 0.8rem; gap: 0.6rem; }
+.conversation-item .avatar { width: 34px; height: 34px; font-size: 0.72rem; }
+.conversation-item .row-top { min-width: 0; }
+.conversation-item .buyer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.92rem;
+}
+.conversation-item .row-mid {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  gap: 0.3rem;
+  margin-top: 0.25rem;
+}
+.conversation-item .row-mid .badge,
+.conversation-item .row-mid .unread-pill {
+  flex-shrink: 0;
+  padding: 0.08rem 0.45rem;
+  font-size: 0.7rem;
+}
+.conversation-item .preview { margin-top: 0.2rem; font-size: 0.83rem; }
+.conversation-item .item-order { margin-top: 0.1rem; font-size: 0.7rem; }
+
+/* ============ Hilo: separadores de día y "Sin responder" ============ */
+.thread-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.thread-divider::before,
+.thread-divider::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.thread-divider span {
+  padding: 0.15rem 0.65rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.thread-new { color: var(--pending); }
+.thread-new::before,
+.thread-new::after { background: color-mix(in srgb, var(--pending) 40%, transparent); }
+.thread-new span { background: var(--pending-bg); border-color: color-mix(in srgb, var(--pending) 30%, transparent); }
+.msg .meta time { font-variant-numeric: tabular-nums; }
+/* Lo que falta contestar: además del separador (texto), un borde naranja. */
+.msg.cliente.msg-new { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--pending) 55%, transparent), var(--shadow-sm); }
+
+/* ============ Respuestas frecuentes dentro del borrador ============ */
+.quick-bank {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.55rem;
+}
+.quick-bank-label { font-size: 0.72rem; font-weight: 600; color: var(--muted); }
+.quick-bank-item {
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.76rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chat-draft-panel .quick-bank-item { max-width: 32ch; }
+.quick-bank-item:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ============ "Ver venta en ML" en el encabezado del chat ============ */
+.order-link { font-weight: 600; }
